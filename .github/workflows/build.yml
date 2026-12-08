@@ -1,13 +1,11 @@
 name: Build
 
-# Single-file executables for Windows and Linux, from `python run.py --build`.
-# Every push/PR gets them as workflow artifacts; a pushed tag "v*" also
-# publishes them on a GitHub release.
+# Single-file executables for Windows and Linux, from `python run.py --build`,
+# published on a GitHub release when a "v*" tag is pushed. Can also be run by
+# hand from the Actions tab (then the files are only workflow artifacts).
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:

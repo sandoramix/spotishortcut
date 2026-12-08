@@ -80,9 +80,9 @@ PyInstaller packs everything into one file; the data files are created at first 
 
 ### Releases
 
-GitHub Actions (`.github/workflows/build.yml`) builds Windows and Linux executables on every push and
-pull request (downloadable from the workflow run). **Pushing a version tag publishes a release** with
-both files attached:
+GitHub Actions (`.github/workflows/build.yml`) builds the Windows and Linux executables when a version
+tag is pushed, and **publishes a release** with both files attached (it can also be started by hand from
+the Actions tab):
 
 ```
 git tag v2.1.0
