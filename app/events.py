@@ -51,6 +51,12 @@ def _echo(line: str) -> None:
             pass
 
 
+def last_id() -> int:
+    """Id of the newest entry (0 if none): pass it to since() later."""
+    with _lock:
+        return _entries[-1].id if _entries else 0
+
+
 def since(last_id: int) -> list[ActivityEvent]:
     """Entries newer than `last_id` (0 for all buffered ones)."""
     with _lock:

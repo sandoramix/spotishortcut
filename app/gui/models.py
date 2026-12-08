@@ -93,6 +93,15 @@ class ShortcutsData(BaseModel):
     conflicts: list[str]
     playlists: list[PlaylistRef]
     config_path: str
+    warnings: dict[str, Literal["typing", "reserved"]] = {}  # hotkey -> why it may be a poor choice
+
+
+class LastShortcut(BaseModel):
+    """The shortcut that ran most recently (to see a hotkey work)."""
+    action: str
+    hotkey: str
+    playlist_id: Optional[str]
+    time: float  # unix seconds
 
 
 class SaveShortcutsResult(BaseModel):
@@ -125,6 +134,8 @@ class Settings(BaseModel):
     autostart: Optional[bool]  # starts at login, minimized; None: not supported here
     data_location: Optional[Location]  # which standard folder holds the data (None: another one)
     data_locations: list[SetupLocation]  # the standard folders, for "move to"
+    can_uninstall: bool  # an installed release build
+    block_keys: Optional[bool]  # hotkey keys kept from the app in front; None: not supported here
 
 
 # ── Liked Songs -> playlists by date ────────────────────────────────────────

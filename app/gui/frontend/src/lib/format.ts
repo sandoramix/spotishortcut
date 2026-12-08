@@ -16,7 +16,13 @@ export function hotkeyParts(hotkey: string | null | undefined): string[] {
   if (!hotkey) return [];
   const trimmed = hotkey.replace(/\s/g, "");
   const keys = [...trimmed.matchAll(/<([^>]+)>|([^+<>]+)/g)].map((m) => m[1] ?? m[2]);
-  return keys.length ? keys : [trimmed];
+  if (!keys.length) return [trimmed];
+  // Stored sorted by name; shown the usual way: modifiers first.
+  const rank = (k: string) => {
+    const i = MODIFIER_ORDER.indexOf(k.replace(/_[lr]$/, ""));
+    return i < 0 ? MODIFIER_ORDER.length : i;
+  };
+  return keys.map((k, i) => [k, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => k);
 }
 
 // Key caps, as printed on keyboards (not translated).
@@ -30,8 +36,15 @@ const KEY_NAMES: Record<string, string> = {
 };
 const RIGHT_KEYS: Record<string, string> = { ctrl_r: "Ctrl", alt_r: "Alt", shift_r: "Shift", cmd_r: "Win" };
 
+const MODIFIER_ORDER = ["ctrl", "alt", "alt_gr", "shift", "cmd"];
+const NUMPAD: Record<string, string> = {
+  add: "+", subtract: "−", multiply: "×", divide: "÷", decimal: ".", separator: ",", enter: "Enter",
+};
+
 export function keyLabel(key: string): string {
   if (KEY_NAMES[key]) return KEY_NAMES[key];
+  const num = /^num_(.+)$/.exec(key);
+  if (num) return `Num ${NUMPAD[num[1]] ?? num[1]}`;
   if (RIGHT_KEYS[key]) return t("key_right", { key: RIGHT_KEYS[key] });
   if (key === "media_play_pause") return t("key_play_pause");
   if (key === "media_next") return t("key_next_track");

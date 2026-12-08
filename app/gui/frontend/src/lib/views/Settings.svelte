@@ -5,14 +5,15 @@
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import FolderOpenIcon from "@lucide/svelte/icons/folder-open";
   import PencilIcon from "@lucide/svelte/icons/pencil";
-  import PowerIcon from "@lucide/svelte/icons/power";
+  import TrashIcon from "@lucide/svelte/icons/trash-2";
   import FileArchiveIcon from "@lucide/svelte/icons/file-archive";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
   import { longDate } from "$lib/format";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import * as AlertDialog from "$lib/components/ui/alert-dialog";
   import LanguagePicker from "$lib/components/LanguagePicker.svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { Button, buttonVariants } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
   import { Input } from "$lib/components/ui/input";
   import { ScrollArea } from "$lib/components/ui/scroll-area";
@@ -31,7 +32,13 @@
 
   let editing = $state(false);
   let newClientId = $state("");
-  let quitOpen = $state(false);
+  let uninstallOpen = $state(false);
+  let keepData = $state(true);
+
+  const blockKeys = createMutation(() => ({
+    mutationFn: api.set_block_keys,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
+  }));
 
   const changeClientId = createMutation(() => ({
     mutationFn: () => api.change_client_id(newClientId.trim()),
@@ -302,6 +309,16 @@
             onCheckedChange={(on) => autostart.mutate(on)} />
         </label>
       {/if}
+      {#if settings.data && settings.data.block_keys !== null}
+        <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+          <span>
+            <span class="block font-medium">{t("shortcuts_block_keys")}</span>
+            <span class="block text-xs text-muted-foreground">{t("shortcuts_block_keys_hint")}</span>
+          </span>
+          <Switch checked={settings.data.block_keys} disabled={blockKeys.isPending}
+            onCheckedChange={(on) => blockKeys.mutate(on)} />
+        </label>
+      {/if}
       {#if tray}
         <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
           <span>
@@ -313,10 +330,6 @@
         </label>
       {/if}
     </Card.Content>
-    <Card.Footer class="gap-2">
-      <Button variant="ghost" size="sm" onclick={() => api.hide_window()}>{t("settings_hide_window")}</Button>
-      <Button variant="destructive" size="sm" onclick={() => (quitOpen = true)}><PowerIcon /> {t("settings_quit")}</Button>
-    </Card.Footer>
   </Card.Root>
 
   <Card.Root>
@@ -336,12 +349,35 @@
       </ScrollArea>
     </Card.Content>
   </Card.Root>
+
+  {#if settings.data?.can_uninstall}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>{t("settings_uninstall_title")}</Card.Title>
+        <Card.Description>{t("settings_uninstall_description")}</Card.Description>
+      </Card.Header>
+      <Card.Footer>
+        <Button variant="outline" size="sm" class="text-destructive hover:text-destructive"
+          onclick={() => { keepData = true; uninstallOpen = true; }}><TrashIcon /> {t("settings_uninstall")}</Button>
+      </Card.Footer>
+    </Card.Root>
+  {/if}
 </div>
 
-<ConfirmDialog
-  bind:open={quitOpen}
-  title={t("settings_quit_title")}
-  description={t("settings_quit_description")}
-  confirmLabel={t("common_quit")}
-  onConfirm={() => api.quit()}
-/>
+<AlertDialog.Root bind:open={uninstallOpen}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>{t("settings_uninstall_confirm_title")}</AlertDialog.Title>
+      <AlertDialog.Description>{t("settings_uninstall_confirm_description")}</AlertDialog.Description>
+    </AlertDialog.Header>
+    <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+      <span>{t("settings_uninstall_keep_data")}</span>
+      <Switch bind:checked={keepData} />
+    </label>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>{t("common_cancel")}</AlertDialog.Cancel>
+      <AlertDialog.Action class={buttonVariants({ variant: "destructive" })}
+        onclick={() => { uninstallOpen = false; api.uninstall(!keepData); }}>{t("settings_uninstall_go")}</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

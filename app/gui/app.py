@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -37,6 +38,7 @@ VIEW_MODE = "view_mode"
 ON_TOP = "compact_on_top"
 CLOSE_TO_TRAY = "close_to_tray"
 NOTIFICATIONS = "notifications"
+BLOCK_KEYS = "block_keys"
 DESKTOP_ASKED = "desktop_shortcut_asked"
 NOTIFICATION_LEVELS = ("all", "problems", "off")
 CLOSE_HINT_SHOWN = "close_hint_shown"
@@ -282,6 +284,15 @@ class GuiApp:
     def set_notifications(self, level: str) -> None:
         self._set_setting(NOTIFICATIONS, level)
 
+    def block_keys(self) -> bool:
+        """Windows: keep a hotkey's key away from the app in front."""
+        return self._setting(BLOCK_KEYS) == "1"
+
+    def set_block_keys(self, enabled: bool) -> None:
+        self._set_setting(BLOCK_KEYS, "1" if enabled else "0")
+        if self.hotkeys:
+            self.hotkeys.block_keys = enabled
+
     def set_close_to_tray(self, enabled: bool) -> None:
         self._set_setting(CLOSE_TO_TRAY, "1" if enabled else "0")
 
@@ -340,6 +351,21 @@ class GuiApp:
     def set_autostart(self, enabled: bool) -> None:
         autostart.set_enabled(enabled)
 
+    def can_uninstall(self) -> bool:
+        return installer.supported() and not installer.should_install()
+
+    def uninstall(self, remove_data: bool) -> None:
+        """Remove the app (and its data, if asked), then quit."""
+        if not self.can_uninstall():
+            return
+        try:
+            if autostart.supported() and autostart.is_enabled():
+                autostart.set_enabled(False)
+        except OSError:
+            pass
+        installer.uninstall(self.data_dir, remove_data)
+        self.quit()
+
     def config_path(self) -> Optional[Path]:
         return config_file(self.data_dir) if self.data_dir else None
 
@@ -347,8 +373,15 @@ class GuiApp:
         """"app" or "user": which of the two standard folders holds the data."""
         if self.data_dir is None:
             return None
-        return next((loc for loc in ("app", "user")
+        # "user" first: an installed copy lives in the user folder, so both match.
+        return next((loc for loc in ("user", "app")
                      if credentials.location_dir(loc).resolve() == self.data_dir.resolve()), None)
+
+    def data_locations(self) -> list[str]:
+        """The places data can be moved to. Only one when the app itself
+        lives in the user folder (installed): "next to the app" is the same."""
+        same = credentials.location_dir("app").resolve() == credentials.location_dir("user").resolve()
+        return ["user"] if same else ["user", "app"]
 
     def move_data(self, location: str) -> None:
         """Move the database and config.yaml to the other standard folder,
@@ -419,7 +452,13 @@ class GuiApp:
         handlers[CLOSE] = lambda _: self.quit()
         handlers[SHOW_WINDOW] = lambda _: self.show_window()
         self.hotkeys = HotkeyManager(config_file(self.data_dir), handlers)
+        self.hotkeys.block_keys = self.block_keys()
+        self.hotkeys.on_action = self._on_shortcut
         self.hotkeys.start()
+
+    def _on_shortcut(self, shortcut, logged) -> None:
+        """Remember the last shortcut that ran, for the Shortcuts page."""
+        self.last_shortcut = (shortcut.action, shortcut.hotkey, shortcut.playlist_id, time.time())
 
     # ── hotkey pause (shared by tray and GUI) ───────────────────────────────
 

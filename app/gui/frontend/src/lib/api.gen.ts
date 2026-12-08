@@ -2,7 +2,7 @@
 
 import { call } from "./bridge";
 
-export type ActionId = "addToPlaylist" | "removeFromPlaylist" | "addToLiked" | "removeFromLiked" | "toggleShuffle" | "toggleLoop" | "playPause" | "nextTrack" | "previousTrack" | "volumeUp" | "volumeDown" | "volumeMute" | "pause" | "showWindow" | "close";
+export type ActionId = "addToPlaylist" | "removeFromPlaylist" | "togglePlaylist" | "addToLiked" | "removeFromLiked" | "toggleLiked" | "toggleShuffle" | "toggleLoop" | "playPause" | "nextTrack" | "previousTrack" | "seekForward" | "seekBackward" | "volumeUp" | "volumeDown" | "volumeMute" | "pause" | "showWindow" | "close";
 export type Level = "info" | "success" | "warning" | "error";
 export type Location = "user" | "app";
 export type PlaybackCommand = "play_pause" | "next" | "previous" | "shuffle" | "repeat";
@@ -167,6 +167,13 @@ export interface HistoryInfo {
   recording_error: string | null;
 }
 
+export interface LastShortcut {
+  action: string;
+  hotkey: string;
+  playlist_id: string | null;
+  time: number;
+}
+
 export interface LibraryInfo {
   liked_count: number | null;
   history: HistoryInfo;
@@ -279,6 +286,8 @@ export interface Settings {
   autostart: boolean | null;
   data_location: Location | null;
   data_locations: SetupLocation[];
+  can_uninstall: boolean;
+  block_keys: boolean | null;
 }
 
 export interface SetupLocation {
@@ -304,6 +313,7 @@ export interface ShortcutsData {
   conflicts: string[];
   playlists: PlaylistRef[];
   config_path: string;
+  warnings: Record<string, "typing" | "reserved">;
 }
 
 export interface SortCriterion {
@@ -376,6 +386,11 @@ export const api = {
   play_on_device: (device_id: string) => call<void>("play_on_device", [device_id]),
   playback: (command: PlaybackCommand) => call<void>("playback", [command]),
   shortcuts: () => call<ShortcutsData>("shortcuts", []),
+  /** "typing", "reserved" or None: see keys.warning. */
+  hotkey_warning: (hotkey: string) => call<string | null>("hotkey_warning", [hotkey]),
+  last_shortcut: () => call<LastShortcut | null>("last_shortcut", []),
+  /** Run a shortcut's action now, as if its keys were pressed. */
+  try_shortcut: (shortcut: Shortcut) => call<void>("try_shortcut", [shortcut]),
   save_shortcuts: (items: Shortcut[]) => call<SaveShortcutsResult>("save_shortcuts", [items]),
   record_hotkey: () => call<string | null>("record_hotkey", []),
   cancel_record: () => call<void>("cancel_record", []),
@@ -421,6 +436,10 @@ export const api = {
   /** Create the chosen playlists (or add the missing songs to existing ones). */
   liked_create: (options: LikedOptions, names: string[]) => call<LikedResult>("liked_create", [options, names]),
   settings: () => call<Settings>("settings", []),
+  /** Windows: a hotkey's keys don't also reach the app in front. */
+  set_block_keys: (enabled: boolean) => call<void>("set_block_keys", [enabled]),
+  /** Remove shortcuts and the app (and the data, if asked), then quit. */
+  uninstall: (remove_data: boolean) => call<void>("uninstall", [remove_data]),
   /** Save a new Client ID and forget the login made with the old one. Takes effect on the next start. */
   change_client_id: (client_id: string) => call<void>("change_client_id", [client_id]),
   /** Look for a newer release now (and download it, in a release build). */

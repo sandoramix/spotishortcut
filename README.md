@@ -9,6 +9,8 @@ Website: **https://sandoramix.github.io/spotishortcut/**
 - **Now Playing** view: see the current song and flip it in/out of any of your playlists
 - **Mini player**: a tiny always-on-top window with adjustable background transparency
 - **Shortcut editor**: press *Record*, hit your keys, done. Playlists get one-click "add hotkey" buttons
+- Hotkeys fire the moment you press them; volume and seek repeat while held. Like/unlike and add/remove toggles, ±10 s seek, numpad keys, modifier-only combos
+- Optional: keep a hotkey's key from also reaching your game or app (Windows)
 - **Playlists** view: browse your playlists, remove songs, choose which ones show on Now Playing
 - **Sort on Spotify**: reorder a playlist by artist, album, release date, date added, last played or play count (songs keep their added dates; undo available)
 - **Split Liked Songs** into playlists by date liked (week to decade), artist, release year or decade, last played, or fixed-size parts

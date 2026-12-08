@@ -305,3 +305,51 @@ def remove_original(original: Path) -> None:
                 pass
 
     threading.Thread(target=work, name="installer-cleanup", daemon=True).start()
+
+
+# ── uninstall ───────────────────────────────────────────────────────────────
+
+def uninstall(data_dir: Optional[Path], remove_data: bool) -> None:
+    """Remove menu/Desktop shortcuts now; once this process has exited, a
+    detached helper deletes the installed app (and, if asked, the data:
+    database, config.yaml, then the folder if nothing else is left). The
+    caller quits right after. Only for an installed release build."""
+    for where in ("menu", "desktop"):
+        path = shortcut_path(where) if shortcuts_supported() else None
+        if path:
+            path.unlink(missing_ok=True)
+    app = current_exe()
+    doomed = [app, *(app.with_name(app.name + s) for s in LEFTOVERS)]
+    if LINUX:
+        doomed.append(app.parent / "icon.png")
+    folders = [app.parent] if app.parent.resolve() == user_dir().resolve() else []
+    if remove_data and data_dir is not None:
+        doomed += [data_dir / name for name in DATA_FILES]
+        folders.append(data_dir)
+    _after_exit(os.getpid(), doomed, folders)
+
+
+def _after_exit(pid: int, files: list[Path], empty_folders: list[Path]) -> None:
+    if WINDOWS:
+        q = lambda p: "'" + str(p).replace("'", "''") + "'"
+        # The onefile launcher (our parent) holds the .exe a moment longer: retry.
+        paths = ", ".join(q(f) for f in files)
+        script = (f"try {{ Wait-Process -Id {pid} -Timeout 60 -ErrorAction Stop }} catch {{}}; "
+                  f"$paths = @({paths}); "
+                  "for ($i = 0; $i -lt 40; $i++) { "
+                  "$left = @($paths | Where-Object { Test-Path -LiteralPath $_ }); if (-not $left) { break }; "
+                  "$left | ForEach-Object { Remove-Item -LiteralPath $_ -Recurse -Force -ErrorAction SilentlyContinue }; "
+                  "Start-Sleep -Milliseconds 500 }; "
+                  + "".join(f"if (-not (Get-ChildItem -LiteralPath {q(d)} -Force -ErrorAction SilentlyContinue)) "
+                            f"{{ Remove-Item -LiteralPath {q(d)} -Force -ErrorAction SilentlyContinue }}; " for d in empty_folders))
+        # Not DETACHED_PROCESS: PowerShell without a console exits without running.
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+        subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+                         close_fds=True, creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        return
+    q = lambda p: "'" + str(p).replace("'", "'\\''") + "'"
+    script = (f"i=0; while kill -0 {pid} 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i=$((i+1)); done; "
+              + "".join(f"rm -rf {q(f)}; " for f in files)
+              + "".join(f"rmdir {q(d)} 2>/dev/null; " for d in empty_folders))
+    subprocess.Popen(["/bin/sh", "-c", script], close_fds=True, start_new_session=True)

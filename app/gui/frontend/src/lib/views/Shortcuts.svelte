@@ -13,6 +13,7 @@
   import * as Tooltip from "$lib/components/ui/tooltip";
   import { api } from "$lib/api.gen";
   import { hotkeyText } from "$lib/format";
+  import { cn } from "$lib/utils";
   import { actionLabel, t } from "$lib/i18n/index.svelte";
   import { keys, queries } from "$lib/queries";
   import { editShortcut, newShortcut } from "$lib/shortcutEditor.svelte";
@@ -30,6 +31,24 @@
 
   const playlistOf = (id: string | null) => query.data?.playlists.find((p) => p.id === id)?.name ?? id ?? "";
   const toDelete = $derived(deleteIndex === null ? null : query.data?.shortcuts[deleteIndex]);
+
+  // Flash the shortcut that just ran, so you can see a hotkey work.
+  let ran = $state<{ action: string; hotkey: string; playlist_id: string | null } | null>(null);
+  $effect(() => {
+    let seen = Date.now() / 1000;
+    let clear: ReturnType<typeof setTimeout> | undefined;
+    const poll = setInterval(async () => {
+      const last = await api.last_shortcut().catch(() => null);
+      if (!last || last.time <= seen) return;
+      seen = last.time;
+      ran = last;
+      clearTimeout(clear);
+      clear = setTimeout(() => (ran = null), 1500);
+    }, 400);
+    return () => { clearInterval(poll); clearTimeout(clear); };
+  });
+  const justRan = (s: { action: string; hotkey: string; playlist_id: string | null }) =>
+    !!ran && ran.action === s.action && ran.hotkey === s.hotkey && (ran.playlist_id ?? null) === (s.playlist_id ?? null);
 </script>
 
 <div class="space-y-6 p-8">
@@ -71,13 +90,22 @@
       <ul class="surface divide-y overflow-hidden">
         {#each data.shortcuts as s, i (i)}
           {@const needsPlaylist = data.actions.find((a) => a.id === s.action)?.needs_playlist}
-          <li class="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-accent/40">
+          <li class={cn("group flex items-center gap-4 px-4 py-3 transition-colors duration-300 hover:bg-accent/40", justRan(s) && "bg-primary/15")}>
             <div class="min-w-0 flex-1">
               <div class="truncate text-sm font-medium">{actionLabel(s.action)}</div>
               {#if needsPlaylist}
                 <div class="truncate text-xs text-muted-foreground">{playlistOf(s.playlist_id)}</div>
               {/if}
             </div>
+            {#if justRan(s)}
+              <Badge variant="outline" class="border-primary/40 text-primary">{t("shortcuts_ran")}</Badge>
+            {/if}
+            {#if data.warnings[s.hotkey]}
+              <Tooltip.Root>
+                <Tooltip.Trigger><Badge variant="outline" class="border-warning/40 text-warning">{t("shortcuts_warn_badge")}</Badge></Tooltip.Trigger>
+                <Tooltip.Content>{data.warnings[s.hotkey] === "typing" ? t("shortcuts_warn_typing") : t("shortcuts_warn_reserved")}</Tooltip.Content>
+              </Tooltip.Root>
+            {/if}
             {#if data.conflicts.includes(s.hotkey)}
               <Tooltip.Root>
                 <Tooltip.Trigger><Badge variant="outline" class="border-warning/40 text-warning">{t("shortcuts_shared")}</Badge></Tooltip.Trigger>

@@ -28,6 +28,10 @@ PLAY_PAUSE="playPause"
 VOLUME_UP="volumeUp"
 VOLUME_DOWN="volumeDown"
 VOLUME_MUTE="volumeMute"
+TOGGLE_LIKED="toggleLiked"
+TOGGLE_PLAYLIST="togglePlaylist"
+SEEK_FORWARD="seekForward"
+SEEK_BACKWARD="seekBackward"
 
 
 # PYNPUT UTILS
@@ -48,28 +52,6 @@ def getHotkey(string:str)->"list[str]":
 	keys=[bracketed or bare for bracketed,bare in _HOTKEY_TOKEN.findall(trimmed)]
 	return keys or [trimmed]
 
-
-def sortedHotkey(hotkey:str):
-	new_hotkey=getHotkey(hotkey)
-	new_hotkey.sort()
-	return forgeHotkey(new_hotkey)
-
-
-def isSpecialKey(key):
-	return hasattr(key,'_name_')
-
-
-
-def formatKey(key,canonical_key):
-	return key._name_ if isSpecialKey(key) else pynputKeyValue(canonical_key)
-
-
-
-def pynputKeyValue(key:"pyk.Key | pyk.KeyCode"):
-	if key==None: return None
-	result=key._name_ if isSpecialKey(key) else key.char if hasattr(key,'char') else key.name if hasattr(key,'name') else key
-	if result ==None: return None
-	return str(result)
 
 # OTHER
 def line(ch="─", length=50) -> str:

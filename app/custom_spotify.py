@@ -294,6 +294,12 @@ class CustomSpotify:
     def remove_current_from_liked(self) -> None:
         self.set_liked(False)
 
+    def toggle_liked(self) -> None:
+        """Like the playing song, or unlike it if it already is."""
+        track = self.current_track()
+        if track:
+            self.set_liked(not self.is_liked(track.id), track)
+
     # ── playlists ───────────────────────────────────────────────────────────
 
     def set_in_playlist(self, playlist_id: str, present: bool, track: Optional[Track] = None) -> bool:
@@ -332,6 +338,27 @@ class CustomSpotify:
 
     def remove_current_from_playlist(self, playlist_id: str) -> None:
         self.set_in_playlist(playlist_id, False)
+
+    def toggle_in_playlist(self, playlist_id: str) -> None:
+        """Add the playing song to a playlist, or remove it if already there."""
+        track = self.current_track()
+        if not track:
+            return
+        if self.db.get_playlist(playlist_id) is None:
+            self.sync.sync_playlist(playlist_id)
+        self.set_in_playlist(playlist_id, not self.db.playlist_has_track(playlist_id, track.id), track)
+
+    def seek_by(self, delta_ms: int) -> None:
+        """Jump forward (or back, if negative) in the playing song."""
+        playback = self._require_playback()
+        if not playback or not playback.get("item"):
+            return
+        item = playback["item"]
+        position = self.recent_position(item["id"], bool(playback.get("is_playing")))
+        if position is None:
+            position = playback.get("progress_ms") or 0
+        target = min(max(0, position + delta_ms), max(0, (item.get("duration_ms") or 0) - 1000))
+        self.seek(item["id"], target)
 
     # ── shutdown ────────────────────────────────────────────────────────────
 

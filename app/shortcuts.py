@@ -17,15 +17,19 @@ import yaml
 from app.db import Shortcut
 from app.messages import Code, Message, message
 from app.paths import CONFIG_EXAMPLE
-from app.utils import (ADD_TO_LIKED, ADD_TO_PLAYLIST, CLOSE, PAUSE, REM_FR_LIKED, REM_FR_PLAYLIST,
-                       SHOW_WINDOW, TGL_LOOP, TGL_SHUFFLE, NEXT_TRACK, PLAY_PAUSE, PREVIOUS_TRACK, VOLUME_DOWN, VOLUME_MUTE, VOLUME_UP, sortedHotkey)
+from app import keys
+from app.utils import (ADD_TO_LIKED, ADD_TO_PLAYLIST, CLOSE, PAUSE, REM_FR_LIKED, REM_FR_PLAYLIST, SEEK_BACKWARD,
+                       SEEK_FORWARD, SHOW_WINDOW, TGL_LOOP, TGL_SHUFFLE, NEXT_TRACK, PLAY_PAUSE, PREVIOUS_TRACK,
+                       TOGGLE_LIKED, TOGGLE_PLAYLIST, VOLUME_DOWN, VOLUME_MUTE, VOLUME_UP)
 
 __all__ = ["ACTIONS", "ACTIONS_BY_ID", "ActionId", "ActionInfo", "Shortcut", "conflicts", "load", "normalize_hotkey",
            "save", "validate"]
 
 
-ActionId = Literal["addToPlaylist", "removeFromPlaylist", "addToLiked", "removeFromLiked", "toggleShuffle",
-                   "toggleLoop", "playPause", "nextTrack", "previousTrack", "volumeUp", "volumeDown", "volumeMute", "pause", "showWindow", "close"]
+ActionId = Literal["addToPlaylist", "removeFromPlaylist", "togglePlaylist", "addToLiked", "removeFromLiked",
+                   "toggleLiked", "toggleShuffle", "toggleLoop", "playPause", "nextTrack", "previousTrack",
+                   "seekForward", "seekBackward", "volumeUp", "volumeDown", "volumeMute", "pause", "showWindow",
+                   "close"]
 
 
 @dataclass(frozen=True)
@@ -35,15 +39,19 @@ class ActionInfo:
 
 
 ACTIONS: list[ActionInfo] = [
-    ActionInfo(ADD_TO_PLAYLIST, True),
-    ActionInfo(REM_FR_PLAYLIST, True),
+    ActionInfo(TOGGLE_LIKED),
     ActionInfo(ADD_TO_LIKED),
     ActionInfo(REM_FR_LIKED),
-    ActionInfo(TGL_SHUFFLE),
-    ActionInfo(TGL_LOOP),
+    ActionInfo(TOGGLE_PLAYLIST, True),
+    ActionInfo(ADD_TO_PLAYLIST, True),
+    ActionInfo(REM_FR_PLAYLIST, True),
     ActionInfo(PLAY_PAUSE),
     ActionInfo(NEXT_TRACK),
     ActionInfo(PREVIOUS_TRACK),
+    ActionInfo(SEEK_FORWARD),
+    ActionInfo(SEEK_BACKWARD),
+    ActionInfo(TGL_SHUFFLE),
+    ActionInfo(TGL_LOOP),
     ActionInfo(VOLUME_UP),
     ActionInfo(VOLUME_DOWN),
     ActionInfo(VOLUME_MUTE),
@@ -56,8 +64,9 @@ assert set(ACTIONS_BY_ID) == set(get_args(ActionId)), "ActionId and ACTIONS out 
 
 
 def normalize_hotkey(value: Any) -> str:
-    """Canonical form used both when matching and when storing."""
-    return sortedHotkey(str(value).strip().lower())
+    """Canonical form used both when matching and when storing (any
+    version's spelling: ctrl_l, alt_r, ... become ctrl, alt)."""
+    return keys.normalize(str(value))
 
 
 def validate(shortcuts: list[Shortcut]) -> list[Message]:

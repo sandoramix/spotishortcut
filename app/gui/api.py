@@ -30,13 +30,14 @@ from pydantic import TypeAdapter, ValidationError, validate_call
 
 from app import credentials
 from app import events as activity
-from app import liked_playlists, playlist_sort, shortcuts as sc, updater
+from app import keys, liked_playlists, playlist_sort, shortcuts as sc, updater
+from app.hotkeys import HotkeyManager
 from app.version import __version__
 from app.library_tools import LIKED
 from app.db import Shortcut, Track
 from app.events import ActivityEvent, log
 from app.gui import native
-from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
+from app.gui.models import (AppState, LastShortcut, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
                             ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult,
                             HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded,
@@ -140,7 +141,7 @@ class Api:
 
     def setup_options(self) -> SetupOptions:
         return SetupOptions(
-            locations=[SetupLocation(id="user", path=str(user_dir())), SetupLocation(id="app", path=str(APP_DIR))],
+            locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in self._app.data_locations()],
             dashboard_url=credentials.DASHBOARD_URL,
             redirect_url=credentials.redirect_url(),
         )
@@ -292,7 +293,21 @@ class Api:
             conflicts=sorted(sc.conflicts(current)),
             playlists=[PlaylistRef(id=p.id, name=p.name) for p in self._spotify().db.list_playlists()],
             config_path=str(self._hotkeys().config_path),
+            warnings={s.hotkey: w for s in current if s.hotkey and (w := keys.warning(s.hotkey))},
         )
+
+    def hotkey_warning(self, hotkey: str) -> Optional[str]:
+        """"typing", "reserved" or None: see keys.warning."""
+        return keys.warning(sc.normalize_hotkey(hotkey)) if hotkey else None
+
+    def last_shortcut(self) -> Optional[LastShortcut]:
+        last = getattr(self._app, "last_shortcut", None)
+        return LastShortcut(action=last[0], hotkey=last[1], playlist_id=last[2], time=last[3]) if last else None
+
+    def try_shortcut(self, shortcut: Shortcut) -> None:
+        """Run a shortcut's action now, as if its keys were pressed."""
+        self._hotkeys().run_now(Shortcut(action=shortcut.action, hotkey=shortcut.hotkey,
+                                            playlist_id=shortcut.playlist_id or None))
 
     def save_shortcuts(self, items: list[Shortcut]) -> SaveShortcutsResult:
         shortcuts = [
@@ -593,8 +608,18 @@ class Api:
             desktop_shortcut=app.desktop_shortcut(),
             autostart=app.autostart(),
             data_location=app.data_location(),
-            data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in ("user", "app")],
+            data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in app.data_locations()],
+            can_uninstall=app.can_uninstall(),
+            block_keys=app.block_keys() if HotkeyManager.can_block_keys() else None,
         )
+
+    def set_block_keys(self, enabled: bool) -> None:
+        """Windows: a hotkey's keys don't also reach the app in front."""
+        self._app.set_block_keys(enabled)
+
+    def uninstall(self, remove_data: bool) -> None:
+        """Remove shortcuts and the app (and the data, if asked), then quit."""
+        threading.Thread(target=self._app.uninstall, args=(remove_data,), daemon=True).start()
 
     def change_client_id(self, client_id: str) -> None:
         """Save a new Client ID and forget the login made with the old one.

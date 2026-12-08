@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import AlertIcon from "@lucide/svelte/icons/triangle-alert";
   import CircleIcon from "@lucide/svelte/icons/circle";
+  import PlayIcon from "@lucide/svelte/icons/play";
   import HotkeyKeys from "$lib/components/HotkeyKeys.svelte";
   import * as Alert from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
@@ -86,6 +87,21 @@
     if (!open && recording) api.cancel_record();
   });
 
+  // Hotkeys you'd hit while typing, or that the system already uses.
+  let warning = $state<string | null>(null);
+  $effect(() => {
+    const h = hotkey;
+    if (!h) {
+      warning = null;
+      return;
+    }
+    let stale = false;
+    api.hotkey_warning(h).then((w) => { if (!stale) warning = w; });
+    return () => { stale = true; };
+  });
+
+  const canTry = $derived(!!action && (!info?.needs_playlist || !!playlistId) && !["close", "pause", "showWindow"].includes(action));
+
   function save() {
     onSave({ action, hotkey, playlist_id: info?.needs_playlist ? playlistId || null : null });
   }
@@ -147,6 +163,15 @@
         </div>
       {/if}
 
+      {#if recording}
+        <p class="text-xs text-muted-foreground">{t("shortcuts_record_hint")}</p>
+      {/if}
+      {#if warning && !recording}
+        <Alert.Root>
+          <AlertIcon class="text-warning" />
+          <Alert.Description>{warning === "typing" ? t("shortcuts_warn_typing") : t("shortcuts_warn_reserved")}</Alert.Description>
+        </Alert.Root>
+      {/if}
       {#if sharedWith.length}
         <Alert.Root>
           <AlertIcon class="text-warning" />
@@ -163,6 +188,10 @@
     </div>
 
     <Dialog.Footer>
+      <Button variant="ghost" class="sm:mr-auto" disabled={!canTry} title={t("shortcuts_try_hint")}
+        onclick={() => api.try_shortcut({ action, hotkey, playlist_id: info?.needs_playlist ? playlistId || null : null })}>
+        <PlayIcon /> {t("shortcuts_try")}
+      </Button>
       <Button variant="ghost" onclick={() => (open = false)}>{t("common_cancel")}</Button>
       <Button disabled={saving || recording} onclick={save}>{t("common_save")}</Button>
     </Dialog.Footer>
