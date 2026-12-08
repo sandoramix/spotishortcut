@@ -2,7 +2,7 @@
 
 import { call } from "./bridge";
 
-export type ActionId = "addToPlaylist" | "removeFromPlaylist" | "addToLiked" | "removeFromLiked" | "toggleShuffle" | "toggleLoop" | "volumeUp" | "volumeDown" | "volumeMute" | "pause" | "showWindow" | "close";
+export type ActionId = "addToPlaylist" | "removeFromPlaylist" | "addToLiked" | "removeFromLiked" | "toggleShuffle" | "toggleLoop" | "playPause" | "nextTrack" | "previousTrack" | "volumeUp" | "volumeDown" | "volumeMute" | "pause" | "showWindow" | "close";
 export type Level = "info" | "success" | "warning" | "error";
 export type Location = "user" | "app";
 export type PlaybackCommand = "play_pause" | "next" | "previous" | "shuffle" | "repeat";
@@ -106,6 +106,10 @@ export type Code =
   | "bulk_removed"
   | "library_busy"
   | "update_ready"
+  | "playback_paused"
+  | "playback_resumed"
+  | "skipped_next"
+  | "skipped_previous"
   | "volume"
   | "muted"
   | "volume_unsupported"

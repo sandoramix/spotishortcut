@@ -130,8 +130,10 @@ class CustomSpotify:
             return
         if playback.get("is_playing"):
             self.session.pause_playback()
+            log(Code.PLAYBACK_PAUSED)
         else:
             self.session.start_playback()
+            log(Code.PLAYBACK_RESUMED)
 
     # ── volume ──────────────────────────────────────────────────────────────
 
@@ -196,10 +198,14 @@ class CustomSpotify:
         self.session.transfer_playback(device_id, force_play=True)
 
     def next_track(self) -> None:
-        self.session.next_track()
+        if self._require_playback():
+            self.session.next_track()
+            log(Code.SKIPPED_NEXT)
 
     def previous_track(self) -> None:
-        self.session.previous_track()
+        if self._require_playback():
+            self.session.previous_track()
+            log(Code.SKIPPED_PREVIOUS)
 
     # ── liked songs ─────────────────────────────────────────────────────────
 

@@ -75,6 +75,10 @@ class Code(str, Enum):
     BULK_REMOVED = "bulk_removed"
     LIBRARY_BUSY = "library_busy"
     UPDATE_READY = "update_ready"
+    PLAYBACK_PAUSED = "playback_paused"
+    PLAYBACK_RESUMED = "playback_resumed"
+    SKIPPED_NEXT = "skipped_next"
+    SKIPPED_PREVIOUS = "skipped_previous"
     VOLUME = "volume"
     MUTED = "muted"
     VOLUME_UNSUPPORTED = "volume_unsupported"
@@ -148,6 +152,10 @@ ENGLISH: dict[Code, str] = {
     Code.BULK_REMOVED: "Removed {count} songs from {target}",
     Code.HISTORY_IMPORTED: "Listening history: {added} new plays imported ({plays} found)",
     Code.HISTORY_NOT_FOUND: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder.",
+    Code.PLAYBACK_PAUSED: "Paused",
+    Code.PLAYBACK_RESUMED: "Playing",
+    Code.SKIPPED_NEXT: "Next song",
+    Code.SKIPPED_PREVIOUS: "Previous song",
     Code.VOLUME: "Volume {volume}%",
     Code.MUTED: "Muted",
     Code.VOLUME_UNSUPPORTED: "{device} doesn't let apps change its volume",
