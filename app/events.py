@@ -35,7 +35,20 @@ def log(code: Code, level: Level = "info", **params: Param) -> None:
     msg = Message(code=code, params=params)
     with _lock:
         _entries.append(ActivityEvent(id=next(_ids), time=time.time(), level=level, message=msg))
-    print(f"[{level.upper()}] {msg.english()}", flush=True)
+    _echo(f"[{level.upper()}] {msg.english()}")
+
+
+def _echo(line: str) -> None:
+    """Print for the terminal. Never fails: a console that can't show some
+    characters (song titles with emoji on a Windows code page) or no console
+    at all must not break the action being logged."""
+    try:
+        print(line, flush=True)
+    except (UnicodeError, OSError, ValueError):
+        try:
+            print(line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
+        except (OSError, ValueError):
+            pass
 
 
 def since(last_id: int) -> list[ActivityEvent]:

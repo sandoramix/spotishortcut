@@ -736,8 +736,11 @@ class Bridge:
         except ValidationError as e:
             return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=f"{method}: {e}"))}
         except Exception as e:
-            activity.log(Code.UNEXPECTED_ERROR, "error", error=f"{method}: {e or type(e).__name__}")
-            return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=str(e) or type(e).__name__))}
+            # The same message goes to the activity log and back to the caller:
+            # the UI shows one toast for both (same text, same toast id).
+            error = f"{method}: {e or type(e).__name__}"
+            activity.log(Code.UNEXPECTED_ERROR, "error", error=error)
+            return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=error))}
 
 
 def _dump(msg: Message) -> dict:

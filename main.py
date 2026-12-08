@@ -42,7 +42,18 @@ def run_cli() -> None:
 		close()
 
 
+def _safe_console() -> None:
+	"""Characters the console can't show are replaced, never an error
+	(e.g. emoji in song titles on a Windows code page console)."""
+	for stream in (sys.stdout, sys.stderr):
+		try:
+			stream.reconfigure(errors="backslashreplace")
+		except (AttributeError, ValueError, OSError):
+			pass  # no console (windowed build) or not reconfigurable
+
+
 def main() -> None:
+	_safe_console()
 	from app import installer, updater
 	argv, installed_from = installer.take_installed_from(sys.argv[1:])
 	# Windows release started from a download: move into the data folder, add
