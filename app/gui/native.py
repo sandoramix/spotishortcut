@@ -83,7 +83,7 @@ def toggle_maximize(window: webview.Window) -> bool:
     return result[0]
 
 
-def style_frame(window: webview.Window) -> None:
+def style_frame(window: webview.Window, backdrop: bool) -> None:
     """Frameless window (custom title bar): dark rounded corners and border,
     plus the blurred backdrop for the see-through mini player.
     Only one-off DWM attributes: no Python code runs in the window's message
@@ -108,7 +108,7 @@ def style_frame(window: webview.Window) -> None:
         class MARGINS(ctypes.Structure):
             _fields_ = [("l", ctypes.c_int), ("r", ctypes.c_int), ("t", ctypes.c_int), ("b", ctypes.c_int)]
 
-        if supports_backdrop():
+        if backdrop:
             # Acrylic behind the whole window; the page (created with
             # transparent=True) decides how much of it shows through.
             from System.Drawing import Color  # type: ignore[import-not-found]

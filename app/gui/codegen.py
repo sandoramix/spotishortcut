@@ -43,6 +43,8 @@ ALIASES: dict[str, Any] = {
     "Status": models.Status,
     "ViewMode": models.ViewMode,
     "ResizeEdge": models.ResizeEdge,
+    "LikedPeriod": models.LikedPeriod,
+    "Hemisphere": models.Hemisphere,
 }
 
 

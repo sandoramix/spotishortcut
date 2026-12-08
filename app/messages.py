@@ -67,6 +67,13 @@ class Code(str, Enum):
     SETUP_REQUIRED = "setup_required"
     DATA_FOLDER = "data_folder"
     DATA_MOVED = "data_moved"
+    TEMPLATE_EMPTY = "template_empty"
+    TEMPLATE_INVALID = "template_invalid"
+    TEMPLATE_UNKNOWN_TOKEN = "template_unknown_token"
+    LIKED_PLAYLISTS_DONE = "liked_playlists_done"
+    BULK_ADDED = "bulk_added"
+    BULK_REMOVED = "bulk_removed"
+    LIBRARY_BUSY = "library_busy"
     DATA_FOLDER_IN_USE = "data_folder_in_use"
     DATA_MOVE_BUSY = "data_move_busy"
     # app
@@ -126,6 +133,13 @@ ENGLISH: dict[Code, str] = {
     Code.SETUP_REQUIRED: "Finish setup first",
     Code.DATA_FOLDER: "Data folder: {path}",
     Code.DATA_MOVED: "Data moved to {path}",
+    Code.TEMPLATE_EMPTY: "The playlist name can't be empty",
+    Code.TEMPLATE_INVALID: "The playlist name has an unmatched brace",
+    Code.TEMPLATE_UNKNOWN_TOKEN: "“{token}” isn't available here. Use: {allowed}",
+    Code.LIKED_PLAYLISTS_DONE: "Liked Songs sorted: {created} playlists created, {updated} updated, {added} songs added",
+    Code.BULK_ADDED: "Added {count} songs to {target}",
+    Code.BULK_REMOVED: "Removed {count} songs from {target}",
+    Code.LIBRARY_BUSY: "Another library change is still running: wait for it to finish",
     Code.DATA_FOLDER_IN_USE: "{path} already holds SpotiShortcut data: open or remove it first",
     Code.DATA_MOVE_BUSY: "Wait for the library sync to finish, then try again",
     Code.NOT_CONNECTED: "Not connected to Spotify yet",

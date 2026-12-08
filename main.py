@@ -44,12 +44,13 @@ def run_cli() -> None:
 def main() -> None:
 	parser = argparse.ArgumentParser(prog="SpotiShortcut")
 	parser.add_argument("--cli", action="store_true", help="run in the terminal without a window")
+	parser.add_argument("--minimized", action="store_true", help="start in the tray, without the window (used at login)")
 	args = parser.parse_args()
 	if args.cli:
 		run_cli()
 	else:
 		from app.gui.app import run_gui
-		run_gui()
+		run_gui(minimized=args.minimized)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@
 - **Playlists** view: browse your playlists, remove songs, choose which ones show on Now Playing
 - Nothing playing? Start Spotify or resume on another device from the app
 - Runs in the system tray, so hotkeys keep working with the window closed
+- Optional start at login (Settings), straight to the tray
 
 ---
 

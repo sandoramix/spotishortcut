@@ -10,7 +10,7 @@ from typing import Optional
 
 import webview
 
-from app import credentials, quit_keys
+from app import autostart, credentials, quit_keys
 from app.custom_spotify import CustomSpotify
 from app.db import Database
 from app.events import log
@@ -41,7 +41,7 @@ OPACITY = "mini_opacity"
 
 
 class GuiApp:
-    def __init__(self) -> None:
+    def __init__(self, minimized: bool = False) -> None:
         self.data_dir: Optional[Path] = credentials.find_data_dir()
         self.db: Optional[Database] = credentials.open_database(self.data_dir) if self.data_dir else None
         ready = self.db is not None and credentials.read_client_id(self.db) is not None
@@ -53,6 +53,13 @@ class GuiApp:
         self._language: Optional[str] = None  # chosen before setup, saved once there is a database
         self._tray = None
         self._connect_lock = threading.Lock()
+        # Started at login (--minimized): only the tray, unless setup is needed.
+        self._start_minimized = minimized and ready
+        # See-through window (blurred backdrop) where supported. Not when
+        # starting minimized: pywebview shows a transparent window as its page
+        # loads, even one created hidden, which would flash at login. The mini
+        # player then fades the whole window instead, until the next start.
+        self._backdrop = native.supports_backdrop() and not self._start_minimized
 
     # ── lifecycle ───────────────────────────────────────────────────────────
 
@@ -61,6 +68,7 @@ class GuiApp:
             # Own taskbar identity: show our icon, not python.exe's.
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
+        autostart.refresh()  # keep the login entry pointing at this copy
         mode = self.view_mode() if self.status != "setup" else "full"
         width, height = self._size(mode)
         self.window = webview.create_window(
@@ -73,10 +81,11 @@ class GuiApp:
             on_top=mode == "compact" and self.on_top(),
             background_color="#121212",
             # see-through background where the OS can blur what's behind
-            transparent=native.supports_backdrop(),
+            transparent=self._backdrop,
             # our own title bar and resize handles (Windows): no system frame at all
             frameless=native.supports_custom_titlebar(),
             easy_drag=False,
+            hidden=self._start_minimized,
         )
         self.window.events.closing += self._on_closing
         self.window.events.resized += self._on_resized
@@ -86,17 +95,21 @@ class GuiApp:
                       debug=bool(DEV_URL or os.environ.get("SPOTISHORTCUT_DEBUG")))
 
     def _on_started(self) -> None:
-        native.style_frame(self.window)
-        if self.view_mode() == "compact" and self.status != "setup" and not native.supports_backdrop():
+        native.style_frame(self.window, backdrop=self._backdrop)
+        if self.view_mode() == "compact" and self.status != "setup" and not self._backdrop:
             native.set_opacity(self.window, self.opacity())
         self._tray = start_tray(self.show_window, self.toggle_pause, self.is_paused, self.quit)
+        if self._start_minimized:
+            if self._tray is None:
+                self.show_window()  # no tray to come back from: show the window after all
+            # else it stays hidden until opened from the tray
         if self.status == "connecting":
             self.connect()
 
     # ── custom title bar ────────────────────────────────────────────────────
 
     def backdrop(self) -> bool:
-        return native.supports_backdrop()
+        return self._backdrop
 
     def custom_titlebar(self) -> bool:
         return native.supports_custom_titlebar()
@@ -212,7 +225,7 @@ class GuiApp:
                 self.window.resize(*self._size(mode))
             finally:
                 self._switching = False
-            if not native.supports_backdrop():  # else the UI fades only its background
+            if not self._backdrop:  # else the UI fades only its background
                 native.set_opacity(self.window, self.opacity() if mode == "compact" else 1.0)
 
     def opacity(self) -> float:
@@ -222,9 +235,9 @@ class GuiApp:
             return 1.0
 
     def set_opacity(self, value: float) -> None:
-        value = max(0.0 if native.supports_backdrop() else 0.2, min(1.0, value))
+        value = max(0.0 if self._backdrop else 0.2, min(1.0, value))
         self._set_setting(OPACITY, f"{value:.2f}")
-        if self.window and self.view_mode() == "compact" and not native.supports_backdrop():
+        if self.window and self.view_mode() == "compact" and not self._backdrop:
             native.set_opacity(self.window, value)
 
     def grow_window(self, delta_height: int) -> None:
@@ -235,6 +248,16 @@ class GuiApp:
         self._set_setting(ON_TOP, "1" if enabled else "0")
         if self.window:
             self.window.on_top = enabled and self.view_mode() == "compact"
+
+    def autostart(self) -> Optional[bool]:
+        """Starts at login? None where not supported."""
+        try:
+            return autostart.is_enabled() if autostart.supported() else None
+        except OSError:
+            return None
+
+    def set_autostart(self, enabled: bool) -> None:
+        autostart.set_enabled(enabled)
 
     def config_path(self) -> Optional[Path]:
         return config_file(self.data_dir) if self.data_dir else None
@@ -327,5 +350,5 @@ class GuiApp:
             self.hotkeys.set_paused(not self.hotkeys.paused)
 
 
-def run_gui() -> None:
-    GuiApp().run()
+def run_gui(minimized: bool = False) -> None:
+    GuiApp(minimized).run()

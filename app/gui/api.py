@@ -23,13 +23,14 @@ from pydantic import TypeAdapter, ValidationError, validate_call
 
 from app import credentials
 from app import events as activity
-from app import shortcuts as sc
+from app import liked_playlists, shortcuts as sc
+from app.library_tools import LIKED
 from app.db import Shortcut, Track
 from app.events import ActivityEvent
 from app.gui import native
 from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
-                            ShortcutsData)
+                            ShortcutsData, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult)
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
 
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from app.gui.app import GuiApp
     from app.hotkeys import HotkeyManager
 
+LIKED_OPTIONS = "liked_playlists_options"  # setting: last used LikedOptions (JSON)
 _LIKED_TTL = 20.0  # seconds before re-asking Spotify whether a track is liked
 
 
@@ -279,6 +281,51 @@ class Api:
     def sync_now(self) -> bool:
         return self._spotify().sync_library()
 
+    def playlist_bulk(self, playlist_id: str, target: str, add: bool) -> int:
+        """Add every song of a playlist to `target` ("liked" for Liked Songs,
+        or a playlist id), or remove them all from it; removing from the
+        playlist itself empties it. Returns how many songs changed."""
+        changed = self._spotify().tools.bulk(playlist_id, target, add)
+        if target == LIKED:
+            with self._lock:
+                self._liked.clear()
+        return changed
+
+    # ── Liked Songs -> playlists by date ────────────────────────────────────
+
+    def liked_options(self) -> LikedOptions:
+        """Last used options (or the defaults: "{year} - {season}")."""
+        saved = self._app.db.get_setting(LIKED_OPTIONS) if self._app.db else None
+        if saved:
+            try:
+                return LikedOptions.model_validate_json(saved)
+            except ValidationError:
+                pass
+        return LikedOptions(template=liked_playlists.DEFAULT_TEMPLATE, period="season", hemisphere="north",
+                            public=False)
+
+    def liked_preview(self, options: LikedOptions, reload: bool) -> LikedPreview:
+        """Which playlists the options would make (reading Liked Songs from
+        Spotify the first time, or when reload is set)."""
+        tools = self._spotify().tools
+        plans = tools.plan(options.template, options.period, options.hemisphere, reload)
+        if self._app.db:
+            self._app.db.set_setting(LIKED_OPTIONS, options.model_dump_json())
+        return LikedPreview(
+            total=len(tools.liked()),
+            loaded_at=tools.liked_loaded_at.isoformat() if tools.liked_loaded_at else "",
+            groups=[LikedGroupPreview(name=p.group.name, count=len(p.group.track_ids),
+                                      first_added=p.group.first_added, last_added=p.group.last_added,
+                                      playlist_id=p.existing.id if p.existing else None, new_count=p.new_count)
+                    for p in plans],
+        )
+
+    def liked_create(self, options: LikedOptions, names: list[str]) -> LikedResult:
+        """Create the chosen playlists (or add the missing songs to existing ones)."""
+        created, updated, added = self._spotify().tools.create(
+            options.template, options.period, options.hemisphere, names, options.public)
+        return LikedResult(created=created, updated=updated, added=added)
+
     # ── settings ────────────────────────────────────────────────────────────
 
     def settings(self) -> Settings:
@@ -292,6 +339,7 @@ class Api:
             language=app.language(),
             config_path=str(app.config_path()) if app.config_path() else None,
             close_to_tray=app.close_to_tray(),
+            autostart=app.autostart(),
             data_location=app.data_location(),
             data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in ("user", "app")],
         )
@@ -307,6 +355,10 @@ class Api:
         credentials.save_client_id(db, client_id)
         credentials.forget_login(db)
         activity.log(Code.CLIENT_ID_CHANGED, "warning")
+
+    def set_autostart(self, enabled: bool) -> None:
+        """Start with Windows (or the Linux desktop session), in the tray."""
+        self._app.set_autostart(enabled)
 
     def move_data(self, location: Location) -> None:
         """Move the data (database, config.yaml) to the per-user folder or

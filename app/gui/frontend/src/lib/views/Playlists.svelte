@@ -3,12 +3,16 @@
   import { toast } from "svelte-sonner";
   import EyeIcon from "@lucide/svelte/icons/eye";
   import EyeOffIcon from "@lucide/svelte/icons/eye-off";
+  import HeartIcon from "@lucide/svelte/icons/heart";
   import KeyboardIcon from "@lucide/svelte/icons/keyboard";
+  import ListChecksIcon from "@lucide/svelte/icons/list-checks";
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import SearchIcon from "@lucide/svelte/icons/search";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Cover from "$lib/components/Cover.svelte";
+  import LikedPlaylistsDialog from "$lib/components/LikedPlaylistsDialog.svelte";
+  import PlaylistBulkDialog from "$lib/components/PlaylistBulkDialog.svelte";
   import PlaylistHotkeys from "$lib/components/PlaylistHotkeys.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -59,6 +63,8 @@
 
   let toRemove = $state<Track | null>(null);
   let confirmOpen = $state(false);
+  let likedOpen = $state(false);
+  let bulkOpen = $state(false);
   const removeTrack = createMutation(() => ({
     mutationFn: (v: { playlistId: string; trackId: string }) => api.set_in_playlist(v.trackId, v.playlistId, false),
     onSettled: (_r, _e, v) => {
@@ -77,7 +83,12 @@
         <RefreshIcon /> {t("playlists_sync")}
       </Button>
     </div>
-    <p class="px-4 pb-3 text-xs text-muted-foreground">{t("playlists_subtitle")}</p>
+    <p class="px-4 pb-2 text-xs text-muted-foreground">{t("playlists_subtitle")}</p>
+    <div class="px-3 pb-3">
+      <Button variant="secondary" size="sm" class="w-full" onclick={() => (likedOpen = true)}>
+        <HeartIcon class="fill-current text-primary" /> {t("playlists_from_liked")}
+      </Button>
+    </div>
     <ScrollArea class="min-h-0 flex-1">
       <div class="space-y-0.5 px-2 pb-4">
         {#each list.data ?? [] as p (p.id)}
@@ -126,10 +137,13 @@
       <div class="space-y-4">
         <div class="flex items-end gap-5">
           <Cover src={selected.image_url} class="size-28 rounded-xl shadow-xl" />
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <h2 class="selectable truncate text-3xl font-semibold tracking-tight">{selected.name}</h2>
             <p class="text-sm text-muted-foreground">{t("playlists_song_count", { count: selected.track_count })}</p>
           </div>
+          <Button variant="secondary" size="sm" class="shrink-0" onclick={() => (bulkOpen = true)}>
+            <ListChecksIcon /> {t("playlists_bulk")}
+          </Button>
         </div>
         <PlaylistHotkeys playlistId={selected.id} />
         <div class="relative w-72">
@@ -174,6 +188,9 @@
     {/if}
   </div>
 </div>
+
+<LikedPlaylistsDialog bind:open={likedOpen} />
+{#if selected}<PlaylistBulkDialog bind:open={bulkOpen} playlist={selected} />{/if}
 
 <ConfirmDialog
   bind:open={confirmOpen}

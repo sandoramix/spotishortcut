@@ -8,6 +8,7 @@ from spotipy import Spotify
 from spotipy.exceptions import SpotifyException
 
 from app.db import Database, Playlist, Track
+from app.spotify_api import SpotifyApi
 
 
 @dataclass
@@ -34,6 +35,7 @@ class LibrarySync:
 
     def __init__(self, session: Spotify, db: Database, user_id: str) -> None:
         self.session = session
+        self.api = SpotifyApi(session)
         self.db = db
         self.user_id = user_id
         self._lock = threading.Lock()
@@ -83,11 +85,6 @@ class LibrarySync:
         return thread
 
     def _store(self, playlist: Playlist) -> None:
-        tracks = [
-            t for t in (
-                Track.from_api(item.get("track") or item.get("item"))
-                for item in iter_items(self.session, self.session.playlist_items(playlist.id, limit=100))
-            ) if t
-        ]
+        tracks = [t for t in (Track.from_api(raw) for raw in self.api.playlist_items(playlist.id)) if t]
         self.db.replace_playlist(playlist, tracks)
 

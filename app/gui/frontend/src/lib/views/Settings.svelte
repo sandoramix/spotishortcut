@@ -48,6 +48,11 @@
   const userFolder = $derived(settings.data?.data_locations.find((l) => l.id === "user"));
   const appFolder = $derived(settings.data?.data_locations.find((l) => l.id === "app"));
 
+  const autostart = createMutation(() => ({
+    mutationFn: api.set_autostart,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
+  }));
+
   const closeToTray = createMutation(() => ({
     mutationFn: api.set_close_to_tray,
     onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
@@ -133,8 +138,18 @@
       <Card.Title>{t("settings_background_title")}</Card.Title>
       <Card.Description>{tray ? t("settings_background_tray") : t("settings_background_no_tray")}</Card.Description>
     </Card.Header>
-    {#if tray}
-      <Card.Content>
+    <Card.Content class="space-y-4">
+      {#if settings.data && settings.data.autostart !== null}
+        <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+          <span>
+            <span class="block font-medium">{t("settings_autostart")}</span>
+            <span class="block text-xs text-muted-foreground">{t("settings_autostart_hint")}</span>
+          </span>
+          <Switch checked={settings.data.autostart} disabled={autostart.isPending}
+            onCheckedChange={(on) => autostart.mutate(on)} />
+        </label>
+      {/if}
+      {#if tray}
         <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
           <span>
             <span class="block font-medium">{t("settings_close_to_tray")}</span>
@@ -143,8 +158,8 @@
           <Switch checked={settings.data?.close_to_tray ?? true} disabled={!settings.data || closeToTray.isPending}
             onCheckedChange={(on) => closeToTray.mutate(on)} />
         </label>
-      </Card.Content>
-    {/if}
+      {/if}
+    </Card.Content>
     <Card.Footer class="gap-2">
       <Button variant="ghost" size="sm" onclick={() => api.hide_window()}>{t("settings_hide_window")}</Button>
       <Button variant="destructive" size="sm" onclick={() => (quitOpen = true)}><PowerIcon /> {t("settings_quit")}</Button>

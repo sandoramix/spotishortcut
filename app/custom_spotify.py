@@ -10,6 +10,8 @@ from app.credentials import DatabaseTokenCache, read_client_id, redirect_url
 from app.db import Database, Playlist, Track
 from app.events import log
 from app.messages import Code
+from app.library_tools import LibraryTools
+from app.spotify_api import SpotifyApi
 from app.sync import LibrarySync, SyncResult
 from app.utils import SCOPES
 
@@ -53,7 +55,9 @@ class CustomSpotify:
         log(Code.LOGGED_IN, "success", user=self.display_name)
 
         self.db = db
+        self.api = SpotifyApi(self.session)  # endpoints spotipy calls on removed paths
         self.sync = LibrarySync(self.session, self.db, self.user_id)
+        self.tools = LibraryTools(self)
         self.syncing = False
         self.sync_library()
 
@@ -134,7 +138,7 @@ class CustomSpotify:
     # ── liked songs ─────────────────────────────────────────────────────────
 
     def is_liked(self, track_id: str) -> bool:
-        return bool(self.session.current_user_saved_tracks_contains([track_id])[0])
+        return self.api.liked_contains([track_id])[0]
 
     def set_liked(self, liked: bool, track: Optional[Track] = None) -> bool:
         """Make `track` (default: the playing one) liked or not.
@@ -145,9 +149,9 @@ class CustomSpotify:
         changed = self.is_liked(track.id) != liked
         if changed:
             if liked:
-                self.session.current_user_saved_tracks_add([track.id])
+                self.api.like([track.id])
             else:
-                self.session.current_user_saved_tracks_delete([track.id])
+                self.api.unlike([track.id])
             log(Code.LIKED if liked else Code.UNLIKED, "success", **track_params(track))
         else:
             log(Code.ALREADY_LIKED if liked else Code.ALREADY_UNLIKED, **track_params(track))
@@ -176,10 +180,10 @@ class CustomSpotify:
         changed = self.db.playlist_has_track(playlist_id, track.id) != present
         try:
             if changed and present:
-                self.session.playlist_add_items(playlist_id, [track.id])
+                self.api.add_to_playlist(playlist_id, [track.id])
                 self.db.add_to_playlist(playlist_id, track)
             elif changed:
-                self.session.playlist_remove_all_occurrences_of_items(playlist_id, [track.id])
+                self.api.remove_from_playlist(playlist_id, [track.id])
                 self.db.remove_from_playlist(playlist_id, track.id)
         except SpotifyException as e:
             log(Code.SPOTIFY_REFUSED, "error", error=str(e.msg))

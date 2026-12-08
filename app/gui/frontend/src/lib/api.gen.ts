@@ -10,6 +10,8 @@ export type RepeatState = "off" | "context" | "track";
 export type Status = "setup" | "connecting" | "ready" | "error";
 export type ViewMode = "full" | "compact";
 export type ResizeEdge = "left" | "right" | "top" | "bottom" | "top_left" | "top_right" | "bottom_left" | "bottom_right";
+export type LikedPeriod = "month" | "season" | "quarter" | "year";
+export type Hemisphere = "north" | "south";
 
 export interface ActionInfo {
   id: ActionId;
@@ -95,6 +97,13 @@ export type Code =
   | "setup_required"
   | "data_folder"
   | "data_moved"
+  | "template_empty"
+  | "template_invalid"
+  | "template_unknown_token"
+  | "liked_playlists_done"
+  | "bulk_added"
+  | "bulk_removed"
+  | "library_busy"
   | "data_folder_in_use"
   | "data_move_busy"
   | "not_connected"
@@ -111,6 +120,34 @@ export interface Device {
   id: string;
   name: string;
   type: string;
+}
+
+export interface LikedGroupPreview {
+  name: string;
+  count: number;
+  first_added: string;
+  last_added: string;
+  playlist_id: string | null;
+  new_count: number;
+}
+
+export interface LikedOptions {
+  template: string;
+  period: LikedPeriod;
+  hemisphere: Hemisphere;
+  public: boolean;
+}
+
+export interface LikedPreview {
+  total: number;
+  loaded_at: string;
+  groups: LikedGroupPreview[];
+}
+
+export interface LikedResult {
+  created: number;
+  updated: number;
+  added: number;
 }
 
 export interface Message {
@@ -166,6 +203,7 @@ export interface Settings {
   language: string | null;
   config_path: string | null;
   close_to_tray: boolean;
+  autostart: boolean | null;
   data_location: Location | null;
   data_locations: SetupLocation[];
 }
@@ -238,9 +276,19 @@ export const api = {
   playlist_tracks: (playlist_id: string) => call<Track[]>("playlist_tracks", [playlist_id]),
   set_playlist_visible: (playlist_id: string, visible: boolean) => call<void>("set_playlist_visible", [playlist_id, visible]),
   sync_now: () => call<boolean>("sync_now", []),
+  /** Add every song of a playlist to `target` ("liked" for Liked Songs, or a playlist id), or remove them all from it; removing from the playlist itself empties it. Returns how many songs changed. */
+  playlist_bulk: (playlist_id: string, target: string, add: boolean) => call<number>("playlist_bulk", [playlist_id, target, add]),
+  /** Last used options (or the defaults: "{year} - {season}"). */
+  liked_options: () => call<LikedOptions>("liked_options", []),
+  /** Which playlists the options would make (reading Liked Songs from Spotify the first time, or when reload is set). */
+  liked_preview: (options: LikedOptions, reload: boolean) => call<LikedPreview>("liked_preview", [options, reload]),
+  /** Create the chosen playlists (or add the missing songs to existing ones). */
+  liked_create: (options: LikedOptions, names: string[]) => call<LikedResult>("liked_create", [options, names]),
   settings: () => call<Settings>("settings", []),
   /** Save a new Client ID and forget the login made with the old one. Takes effect on the next start. */
   change_client_id: (client_id: string) => call<void>("change_client_id", [client_id]),
+  /** Start with Windows (or the Linux desktop session), in the tray. */
+  set_autostart: (enabled: boolean) => call<void>("set_autostart", [enabled]),
   /** Move the data (database, config.yaml) to the per-user folder or next to the app, and reconnect from there. */
   move_data: (location: Location) => call<void>("move_data", [location]),
   open_data_dir: () => call<void>("open_data_dir", []),

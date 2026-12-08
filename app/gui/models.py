@@ -12,6 +12,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from app.db import Shortcut, Track
+from app.liked_playlists import Hemisphere, Period as LikedPeriod
 from app.messages import Message
 from app.shortcuts import ActionInfo
 
@@ -112,5 +113,36 @@ class Settings(BaseModel):
     language: Optional[str]
     config_path: Optional[str]
     close_to_tray: bool
+    autostart: Optional[bool]  # starts at login, minimized; None: not supported here
     data_location: Optional[Location]  # which standard folder holds the data (None: another one)
     data_locations: list[SetupLocation]  # the standard folders, for "move to"
+
+
+# ── Liked Songs -> playlists by date ────────────────────────────────────────
+
+class LikedOptions(BaseModel):
+    template: str  # playlist name with {year}, {season}, {quarter}, {month}, {month_name}
+    period: LikedPeriod
+    hemisphere: Hemisphere
+    public: bool
+
+
+class LikedGroupPreview(BaseModel):
+    name: str
+    count: int  # liked songs in this period
+    first_added: str  # ISO timestamps of the oldest / newest like
+    last_added: str
+    playlist_id: Optional[str]  # an own playlist with this name exists: it gets filled up
+    new_count: int  # songs it would gain
+
+
+class LikedPreview(BaseModel):
+    total: int  # liked songs
+    loaded_at: str  # when Liked Songs were read from Spotify (ISO)
+    groups: list[LikedGroupPreview]
+
+
+class LikedResult(BaseModel):
+    created: int
+    updated: int
+    added: int

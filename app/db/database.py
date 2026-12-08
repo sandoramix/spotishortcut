@@ -184,7 +184,8 @@ class Database:
         return [_playlist(r) for r in self._all(f"SELECT {_PLAYLIST_SELECT} FROM playlist p ORDER BY p.name COLLATE NOCASE")]
 
     def playlist_track_ids(self, playlist_id: str) -> list[str]:
-        return [r[0] for r in self._all("SELECT track_id FROM playlist_track WHERE playlist_id = ?", (playlist_id,))]
+        return [r[0] for r in self._all("SELECT track_id FROM playlist_track WHERE playlist_id = ? ORDER BY rowid",
+                                          (playlist_id,))]
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         return self._load_tracks(
