@@ -10,7 +10,7 @@ from typing import Optional
 
 import webview
 
-from app import autostart, credentials, quit_keys
+from app import autostart, credentials, quit_keys, updater
 from app.custom_spotify import CustomSpotify
 from app.db import Database
 from app.events import log
@@ -37,6 +37,8 @@ VIEW_MODE = "view_mode"
 ON_TOP = "compact_on_top"
 CLOSE_TO_TRAY = "close_to_tray"
 CLOSE_HINT_SHOWN = "close_hint_shown"
+AUTO_UPDATE = "auto_update"
+UPDATE_INTERVAL = 6 * 3600  # seconds between background update checks
 OPACITY = "mini_opacity"
 
 
@@ -53,6 +55,9 @@ class GuiApp:
         self._language: Optional[str] = None  # chosen before setup, saved once there is a database
         self._tray = None
         self._connect_lock = threading.Lock()
+        self._update_lock = threading.Lock()
+        self.update_ready: Optional[str] = updater.staged_version() if updater.staged() else None
+        self.latest_release: Optional[updater.Release] = None
         # Started at login (--minimized): only the tray, unless setup is needed.
         self._start_minimized = minimized and ready
         # See-through window (blurred backdrop) where supported. Not when
@@ -99,6 +104,7 @@ class GuiApp:
         if self.view_mode() == "compact" and self.status != "setup" and not self._backdrop:
             native.set_opacity(self.window, self.opacity())
         self._tray = start_tray(self.show_window, self.toggle_pause, self.is_paused, self.quit)
+        threading.Thread(target=self._update_loop, name="updates", daemon=True).start()
         if self._start_minimized:
             if self._tray is None:
                 self.show_window()  # no tray to come back from: show the window after all
@@ -198,8 +204,53 @@ class GuiApp:
     def on_top(self) -> bool:
         return self._setting(ON_TOP) == "1"
 
+    # ── updates ─────────────────────────────────────────────────────────────
+
+    def auto_update(self) -> bool:
+        return self._setting(AUTO_UPDATE) != "0"
+
+    def set_auto_update(self, enabled: bool) -> None:
+        self._set_setting(AUTO_UPDATE, "1" if enabled else "0")
+
+    def _update_loop(self) -> None:
+        updater.cleanup()
+        while True:
+            if self.auto_update() and updater.can_install():
+                try:
+                    self.check_updates(download=True)
+                except Exception:
+                    pass  # offline, rate-limited, ...: try again later
+            threading.Event().wait(UPDATE_INTERVAL)
+
+    def check_updates(self, download: bool) -> Optional[updater.Release]:
+        """Ask GitHub; with download (and a release build), also fetch and
+        verify the new version so a restart installs it."""
+        with self._update_lock:
+            release = updater.check()
+            self.latest_release = release
+            if release and download and updater.can_install() and self.update_ready != release.version:
+                try:
+                    updater.download(release)
+                except (OSError, ValueError) as e:
+                    log(Code.UPDATE_FAILED, "error", error=str(e))
+                    raise
+                self.update_ready = release.version
+                log(Code.UPDATE_READY, "success", version=release.version)
+            return release
+
+    def install_update(self) -> None:
+        """Restart into the downloaded version."""
+        if not self.update_ready:
+            return
+        try:
+            updater.install([])
+        except OSError as e:
+            log(Code.UPDATE_FAILED, "error", error=str(e))
+            raise
+        self.quit()
+
     def close_to_tray(self) -> bool:
-        return self._setting(CLOSE_TO_TRAY) != "0"  # default: yes
+        return self._setting(CLOSE_TO_TRAY) == "1"  # default: the X button quits
 
     def set_close_to_tray(self, enabled: bool) -> None:
         self._set_setting(CLOSE_TO_TRAY, "1" if enabled else "0")

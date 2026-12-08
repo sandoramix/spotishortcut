@@ -37,6 +37,7 @@ class AppState(BaseModel):
     on_top: bool
     opacity: float  # mini player only
     custom_titlebar: bool  # the UI draws the title bar (system one hidden)
+    update_ready: Optional[str]  # a downloaded update (version) waits for a restart
     backdrop: bool  # the window is see-through: opacity fades only the UI background
 
 
@@ -113,6 +114,9 @@ class Settings(BaseModel):
     language: Optional[str]
     config_path: Optional[str]
     close_to_tray: bool
+    version: str  # "dev" when running from source
+    auto_update: bool  # check (and download) updates in the background
+    can_self_update: bool  # a release build in a writable folder
     autostart: Optional[bool]  # starts at login, minimized; None: not supported here
     data_location: Optional[Location]  # which standard folder holds the data (None: another one)
     data_locations: list[SetupLocation]  # the standard folders, for "move to"
@@ -146,3 +150,9 @@ class LikedResult(BaseModel):
     created: int
     updated: int
     added: int
+
+
+class UpdateCheck(BaseModel):
+    latest: Optional[str]  # newer version on GitHub, None: up to date
+    ready: Optional[str]  # downloaded and verified, installs on restart
+    page_url: str  # release page (to download by hand)

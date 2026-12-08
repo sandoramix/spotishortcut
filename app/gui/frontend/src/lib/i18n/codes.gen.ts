@@ -53,6 +53,8 @@ export const codeMessages = {
   msg_bulk_added: "Added {count} songs to {target}",
   msg_bulk_removed: "Removed {count} songs from {target}",
   msg_library_busy: "Another library change is still running: wait for it to finish",
+  msg_update_ready: "SpotiShortcut {version} is ready: restart to update",
+  msg_update_failed: "Update failed: {error}",
   msg_data_folder_in_use: "{path} already holds SpotiShortcut data: open or remove it first",
   msg_data_move_busy: "Wait for the library sync to finish, then try again",
   msg_not_connected: "Not connected to Spotify yet",

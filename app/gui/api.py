@@ -23,14 +23,15 @@ from pydantic import TypeAdapter, ValidationError, validate_call
 
 from app import credentials
 from app import events as activity
-from app import liked_playlists, shortcuts as sc
+from app import liked_playlists, shortcuts as sc, updater
+from app.version import __version__
 from app.library_tools import LIKED
 from app.db import Shortcut, Track
 from app.events import ActivityEvent
 from app.gui import native
 from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
-                            ShortcutsData, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult)
+                            ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult)
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
 
@@ -101,6 +102,7 @@ class Api:
             opacity=app.opacity(),
             custom_titlebar=app.custom_titlebar(),
             backdrop=app.backdrop(),
+            update_ready=app.update_ready,
         )
 
     def setup_options(self) -> SetupOptions:
@@ -339,6 +341,9 @@ class Api:
             language=app.language(),
             config_path=str(app.config_path()) if app.config_path() else None,
             close_to_tray=app.close_to_tray(),
+            version=__version__,
+            auto_update=app.auto_update(),
+            can_self_update=updater.can_install(),
             autostart=app.autostart(),
             data_location=app.data_location(),
             data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in ("user", "app")],
@@ -355,6 +360,28 @@ class Api:
         credentials.save_client_id(db, client_id)
         credentials.forget_login(db)
         activity.log(Code.CLIENT_ID_CHANGED, "warning")
+
+    def check_updates(self) -> UpdateCheck:
+        """Look for a newer release now (and download it, in a release build)."""
+        try:
+            release = self._app.check_updates(download=True)
+        except (OSError, ValueError) as e:
+            raise AppError(Code.UPDATE_FAILED, error=str(e))
+        return UpdateCheck(latest=release.version if release else None, ready=self._app.update_ready,
+                           page_url=release.page_url if release else updater.RELEASES_PAGE)
+
+    def set_auto_update(self, enabled: bool) -> None:
+        self._app.set_auto_update(enabled)
+
+    def install_update(self) -> None:
+        """Restart into the downloaded update."""
+        try:
+            self._app.install_update()
+        except OSError as e:
+            raise AppError(Code.UPDATE_FAILED, error=str(e))
+
+    def open_releases(self) -> None:
+        webbrowser.open(updater.RELEASES_PAGE)
 
     def set_autostart(self, enabled: bool) -> None:
         """Start with Windows (or the Linux desktop session), in the tray."""

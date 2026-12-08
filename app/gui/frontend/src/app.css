@@ -93,6 +93,28 @@
     @apply select-text;
   }
 
+  /* Everything clickable shows the hand cursor (Tailwind v4 leaves buttons
+     at the default arrow), disabled things show they are off. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"]:not(:disabled),
+  [role="radio"]:not(:disabled),
+  [role="checkbox"]:not(:disabled),
+  [role="option"],
+  [role="menuitem"],
+  a[href],
+  summary,
+  label:has(input:not(:disabled), button:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="range"]:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
   /* Scrollbars: thin, rounded, only as visible as needed. WebView2 and
      WebKitGTK use the ::-webkit-scrollbar rules (setting scrollbar-width would
      make Chromium ignore them, hence the fallback only where unsupported). */

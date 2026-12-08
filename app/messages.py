@@ -74,6 +74,8 @@ class Code(str, Enum):
     BULK_ADDED = "bulk_added"
     BULK_REMOVED = "bulk_removed"
     LIBRARY_BUSY = "library_busy"
+    UPDATE_READY = "update_ready"
+    UPDATE_FAILED = "update_failed"
     DATA_FOLDER_IN_USE = "data_folder_in_use"
     DATA_MOVE_BUSY = "data_move_busy"
     # app
@@ -139,6 +141,8 @@ ENGLISH: dict[Code, str] = {
     Code.LIKED_PLAYLISTS_DONE: "Liked Songs sorted: {created} playlists created, {updated} updated, {added} songs added",
     Code.BULK_ADDED: "Added {count} songs to {target}",
     Code.BULK_REMOVED: "Removed {count} songs from {target}",
+    Code.UPDATE_READY: "SpotiShortcut {version} is ready: restart to update",
+    Code.UPDATE_FAILED: "Update failed: {error}",
     Code.LIBRARY_BUSY: "Another library change is still running: wait for it to finish",
     Code.DATA_FOLDER_IN_USE: "{path} already holds SpotiShortcut data: open or remove it first",
     Code.DATA_MOVE_BUSY: "Wait for the library sync to finish, then try again",

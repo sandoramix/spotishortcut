@@ -51,6 +51,13 @@ jobs:
             gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1 \
             libxtst6 xvfb
 
+      # The app reads its version from app/version.py ("dev" in the repo):
+      # releases get the tag, which also enables self-update.
+      - name: Stamp the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: echo "__version__ = \"${GITHUB_REF_NAME#v}\"" > app/version.py
+
       - name: Build
         run: ${{ matrix.build }}
 
@@ -70,14 +77,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Name the files per platform
+      # SpotiShortcut.exe (Windows) and SpotiShortcut (Linux), plus the
+      # checksums the in-app updater verifies downloads against.
+      - name: Collect files and checksums
         run: |
-          mv artifacts/SpotiShortcut-windows/SpotiShortcut.exe SpotiShortcut-windows.exe
-          mv artifacts/SpotiShortcut-linux/SpotiShortcut SpotiShortcut-linux
-          chmod +x SpotiShortcut-linux
+          mv artifacts/SpotiShortcut-windows/SpotiShortcut.exe .
+          mv artifacts/SpotiShortcut-linux/SpotiShortcut .
+          chmod +x SpotiShortcut
+          sha256sum SpotiShortcut.exe SpotiShortcut > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            SpotiShortcut-windows.exe
-            SpotiShortcut-linux
+            SpotiShortcut.exe
+            SpotiShortcut
+            SHA256SUMS.txt
           generate_release_notes: true

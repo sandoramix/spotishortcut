@@ -2,6 +2,7 @@
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import ExternalLinkIcon from "@lucide/svelte/icons/external-link";
   import FolderInputIcon from "@lucide/svelte/icons/folder-input";
+  import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import FolderOpenIcon from "@lucide/svelte/icons/folder-open";
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import PowerIcon from "@lucide/svelte/icons/power";
@@ -47,6 +48,17 @@
   }));
   const userFolder = $derived(settings.data?.data_locations.find((l) => l.id === "user"));
   const appFolder = $derived(settings.data?.data_locations.find((l) => l.id === "app"));
+
+  // Updates: background check toggle, a manual check, install when downloaded.
+  const autoUpdate = createMutation(() => ({
+    mutationFn: api.set_auto_update,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
+  }));
+  const checkUpdates = createMutation(() => ({
+    mutationFn: api.check_updates,
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.state }),
+  }));
+  const installUpdate = createMutation(() => ({ mutationFn: api.install_update }));
 
   const autostart = createMutation(() => ({
     mutationFn: api.set_autostart,
@@ -135,6 +147,47 @@
 
   <Card.Root>
     <Card.Header>
+      <Card.Title>{t("updates_title")}</Card.Title>
+      <Card.Description>
+        {settings.data?.version === "dev" ? t("updates_dev") : t("updates_version", { version: settings.data?.version ?? "" })}
+      </Card.Description>
+    </Card.Header>
+    <Card.Content class="space-y-3">
+      {#if settings.data?.can_self_update}
+        <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+          <span>
+            <span class="block font-medium">{t("updates_auto")}</span>
+            <span class="block text-xs text-muted-foreground">{t("updates_auto_hint")}</span>
+          </span>
+          <Switch checked={settings.data.auto_update} disabled={autoUpdate.isPending}
+            onCheckedChange={(on) => autoUpdate.mutate(on)} />
+        </label>
+      {/if}
+      {#if checkUpdates.data}
+        {@const r = checkUpdates.data}
+        <p class="text-sm">
+          {#if r.ready}{t("updates_ready", { version: r.ready })}
+          {:else if r.latest}{t("updates_available", { version: r.latest })}
+          {:else}{t("updates_none")}{/if}
+        </p>
+      {/if}
+    </Card.Content>
+    <Card.Footer class="gap-2">
+      <Button variant="ghost" size="sm" disabled={checkUpdates.isPending} onclick={() => checkUpdates.mutate()}>
+        <RefreshIcon class={cn(checkUpdates.isPending && "animate-spin")} /> {t("updates_check")}
+      </Button>
+      {#if checkUpdates.data?.ready}
+        <Button size="sm" disabled={installUpdate.isPending} onclick={() => installUpdate.mutate()}>
+          {t("update_restart", { version: checkUpdates.data.ready })}
+        </Button>
+      {:else if checkUpdates.data?.latest}
+        <Button variant="secondary" size="sm" onclick={() => api.open_releases()}><ExternalLinkIcon /> {t("updates_open_page")}</Button>
+      {/if}
+    </Card.Footer>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header>
       <Card.Title>{t("settings_background_title")}</Card.Title>
       <Card.Description>{tray ? t("settings_background_tray") : t("settings_background_no_tray")}</Card.Description>
     </Card.Header>
@@ -155,7 +208,7 @@
             <span class="block font-medium">{t("settings_close_to_tray")}</span>
             <span class="block text-xs text-muted-foreground">{t("settings_close_to_tray_hint")}</span>
           </span>
-          <Switch checked={settings.data?.close_to_tray ?? true} disabled={!settings.data || closeToTray.isPending}
+          <Switch checked={settings.data?.close_to_tray ?? false} disabled={!settings.data || closeToTray.isPending}
             onCheckedChange={(on) => closeToTray.mutate(on)} />
         </label>
       {/if}

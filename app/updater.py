@@ -1,0 +1,188 @@
+"""Self-update of the released executable from GitHub Releases.
+
+1. check(): ask GitHub for the latest release; newer than us?
+2. download(): fetch this platform's file next to the running one as
+   "<exe>.part", verify it against the release's SHA256SUMS.txt, then rename
+   it to "<exe>.new" (so a ".new" file is always complete and verified).
+3. install(): swap it in and start it. On Windows a running exe can't be
+   overwritten but can be renamed: the old one becomes "<exe>.old" and is
+   deleted by the next start (cleanup()).
+A staged update left from an earlier session is installed at the next start
+(apply_staged()). Running from source never updates itself.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from app.paths import FROZEN
+from app.version import __version__
+
+REPO = "sandoramix/spotishortcut"
+LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
+SUMS_NAME = "SHA256SUMS.txt"
+_HEADERS = {"User-Agent": "SpotiShortcut-updater", "Accept": "application/vnd.github+json"}
+
+
+@dataclass
+class Release:
+    version: str  # "2.2.0"
+    page_url: str
+    asset_url: Optional[str]  # this platform's executable (None: not in this release)
+    sums_url: Optional[str]
+
+
+def parse_version(text: str) -> Optional[tuple[int, ...]]:
+    """'v2.1.0' / '2.1.0' -> (2, 1, 0); None for 'dev' or pre-releases."""
+    try:
+        return tuple(int(part) for part in text.strip().lstrip("vV").split("."))
+    except ValueError:
+        return None
+
+
+def is_newer(candidate: str, current: Optional[str] = None) -> bool:
+    new, old = parse_version(candidate), parse_version(current or __version__)
+    return new is not None and old is not None and new > old
+
+
+def asset_name() -> str:
+    return "SpotiShortcut.exe" if sys.platform == "win32" else "SpotiShortcut"
+
+
+def executable() -> Path:
+    return Path(sys.executable).resolve()
+
+
+def _staged() -> Path:
+    return executable().with_name(executable().name + ".new")
+
+
+def _staged_version_file() -> Path:
+    return executable().with_name(executable().name + ".new.version")
+
+
+def staged_version() -> Optional[str]:
+    try:
+        return _staged_version_file().read_text().strip() if _staged().is_file() else None
+    except OSError:
+        return None
+
+
+def can_install() -> bool:
+    """A released build in a folder it may write to."""
+    return FROZEN and parse_version(__version__) is not None and os.access(executable().parent, os.W_OK)
+
+
+def _get(url: str, timeout: float = 15) -> bytes:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=_HEADERS), timeout=timeout) as response:
+        return response.read()
+
+
+def check() -> Optional[Release]:
+    """The latest release if it is newer than this version (network errors raise OSError)."""
+    data = json.loads(_get(LATEST_URL))
+    version = str(data.get("tag_name", "")).lstrip("vV")
+    if not is_newer(version):
+        return None
+    assets = {a.get("name"): a.get("browser_download_url") for a in data.get("assets") or []}
+    return Release(version=version, page_url=data.get("html_url") or RELEASES_PAGE,
+                   asset_url=assets.get(asset_name()), sums_url=assets.get(SUMS_NAME))
+
+
+def expected_hash(sums: str, name: str) -> Optional[str]:
+    """The sha256 for `name` in a `sha256sum` style listing."""
+    for line in sums.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*") == name:
+            return parts[0].lower()
+    return None
+
+
+def download(release: Release) -> Path:
+    """Fetch and verify the new executable; returns the staged file.
+    Raises OSError / ValueError on any failure (nothing is staged then)."""
+    if not (release.asset_url and release.sums_url):
+        raise ValueError("release has no file for this platform")
+    expected = expected_hash(_get(release.sums_url).decode(), asset_name())
+    if not expected:
+        raise ValueError("no checksum for this platform's file")
+    part = executable().with_name(executable().name + ".part")
+    digest = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(release.asset_url, headers=_HEADERS), timeout=60) as r, \
+                open(part, "wb") as out:
+            while chunk := r.read(1 << 16):
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != expected:
+            raise ValueError("checksum mismatch: download discarded")
+        if sys.platform != "win32":
+            part.chmod(0o755)
+        os.replace(part, _staged())
+        _staged_version_file().write_text(release.version)
+    finally:
+        part.unlink(missing_ok=True)
+    return _staged()
+
+
+def staged() -> bool:
+    """A verified download newer than this version waits to be installed."""
+    version = staged_version()
+    return can_install() and version is not None and is_newer(version)
+
+
+def install(args: list[str]) -> None:
+    """Swap the staged executable in and start it. The caller then quits."""
+    exe, new = executable(), _staged()
+    if sys.platform == "win32":
+        old = exe.with_name(exe.name + ".old")
+        old.unlink(missing_ok=True)
+        os.replace(exe, old)  # allowed while running
+        try:
+            os.replace(new, exe)
+        except OSError:
+            os.replace(old, exe)  # put the old one back
+            raise
+    else:
+        os.replace(new, exe)  # the running process keeps its open copy
+    _staged_version_file().unlink(missing_ok=True)
+    # A fresh, independent instance: PyInstaller must not reuse our unpacked files.
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0
+    subprocess.Popen([str(exe), *args], env=env, close_fds=True, creationflags=flags,
+                     start_new_session=sys.platform != "win32")
+
+
+def apply_staged(args: list[str]) -> bool:
+    """At startup: install an update downloaded in an earlier session.
+    True if a new instance was started (then exit right away)."""
+    if not staged():
+        return False
+    try:
+        install(args)
+        return True
+    except OSError:
+        return False
+
+
+def cleanup() -> None:
+    """Remove leftovers of an earlier update (best effort)."""
+    if not FROZEN:
+        return
+    exe = executable()
+    leftovers = [".old", ".part"]
+    if not staged():  # a stale or not-newer download
+        leftovers += [".new", ".new.version"]
+    for suffix in leftovers:
+        try:
+            exe.with_name(exe.name + suffix).unlink(missing_ok=True)
+        except OSError:
+            pass  # the old process may still be exiting: next time

@@ -5,6 +5,7 @@
 """
 import argparse
 import os
+import sys
 
 
 def run_cli() -> None:
@@ -42,6 +43,10 @@ def run_cli() -> None:
 
 
 def main() -> None:
+	from app import updater
+	# An update downloaded last time: start the new version instead.
+	if updater.apply_staged(sys.argv[1:]):
+		return
 	parser = argparse.ArgumentParser(prog="SpotiShortcut")
 	parser.add_argument("--cli", action="store_true", help="run in the terminal without a window")
 	parser.add_argument("--minimized", action="store_true", help="start in the tray, without the window (used at login)")

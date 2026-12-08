@@ -6,6 +6,7 @@
   import MinimizeIcon from "@lucide/svelte/icons/minimize-2";
   import MusicIcon from "@lucide/svelte/icons/music";
   import SettingsIcon from "@lucide/svelte/icons/settings-2";
+  import DownloadIcon from "@lucide/svelte/icons/circle-arrow-down";
   import AppLogo from "$lib/components/AppLogo.svelte";
   import * as Avatar from "$lib/components/ui/avatar";
   import { Switch } from "$lib/components/ui/switch";
@@ -29,6 +30,7 @@
     mutationFn: api.set_paused,
     onSettled: () => client.invalidateQueries({ queryKey: keys.state }),
   }));
+  const install = createMutation(() => ({ mutationFn: api.install_update }));
   const compact = createMutation(() => ({
     mutationFn: () => api.set_view_mode("compact"),
     onSettled: () => client.invalidateQueries({ queryKey: keys.state }),
@@ -61,7 +63,18 @@
     {/each}
   </nav>
 
-  <div class="mt-auto px-3 pb-3">
+  <div class="mt-auto space-y-1 px-3 pb-3">
+    {#if info.update_ready}
+      <button
+        class="flex w-full items-center gap-3 rounded-lg bg-primary/15 px-3 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/25"
+        disabled={install.isPending}
+        title={t("update_restart", { version: info.update_ready })}
+        onclick={() => install.mutate()}
+      >
+        <DownloadIcon class="size-4" />
+        {t("update_short", { version: info.update_ready })}
+      </button>
+    {/if}
     <button
       class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       onclick={() => compact.mutate()}

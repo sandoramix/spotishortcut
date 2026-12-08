@@ -44,6 +44,7 @@ export interface AppState {
   on_top: boolean;
   opacity: number;
   custom_titlebar: boolean;
+  update_ready: string | null;
   backdrop: boolean;
 }
 
@@ -104,6 +105,8 @@ export type Code =
   | "bulk_added"
   | "bulk_removed"
   | "library_busy"
+  | "update_ready"
+  | "update_failed"
   | "data_folder_in_use"
   | "data_move_busy"
   | "not_connected"
@@ -203,6 +206,9 @@ export interface Settings {
   language: string | null;
   config_path: string | null;
   close_to_tray: boolean;
+  version: string;
+  auto_update: boolean;
+  can_self_update: boolean;
   autostart: boolean | null;
   data_location: Location | null;
   data_locations: SetupLocation[];
@@ -240,6 +246,12 @@ export interface Track {
   album: Album | null;
   duration_ms: number | null;
   popularity: number | null;
+}
+
+export interface UpdateCheck {
+  latest: string | null;
+  ready: string | null;
+  page_url: string;
 }
 
 export const api = {
@@ -287,6 +299,12 @@ export const api = {
   settings: () => call<Settings>("settings", []),
   /** Save a new Client ID and forget the login made with the old one. Takes effect on the next start. */
   change_client_id: (client_id: string) => call<void>("change_client_id", [client_id]),
+  /** Look for a newer release now (and download it, in a release build). */
+  check_updates: () => call<UpdateCheck>("check_updates", []),
+  set_auto_update: (enabled: boolean) => call<void>("set_auto_update", [enabled]),
+  /** Restart into the downloaded update. */
+  install_update: () => call<void>("install_update", []),
+  open_releases: () => call<void>("open_releases", []),
   /** Start with Windows (or the Linux desktop session), in the tray. */
   set_autostart: (enabled: boolean) => call<void>("set_autostart", [enabled]),
   /** Move the data (database, config.yaml) to the per-user folder or next to the app, and reconnect from there. */

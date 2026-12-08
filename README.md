@@ -11,6 +11,7 @@
 - Nothing playing? Start Spotify or resume on another device from the app
 - Runs in the system tray, so hotkeys keep working with the window closed
 - Optional start at login (Settings), straight to the tray
+- Updates itself from GitHub releases: downloads in the background, installs when you restart
 
 ---
 
