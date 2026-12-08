@@ -2,7 +2,7 @@
 
 import { call } from "./bridge";
 
-export type ActionId = "addToPlaylist" | "removeFromPlaylist" | "addToLiked" | "removeFromLiked" | "toggleShuffle" | "toggleLoop" | "pause" | "showWindow" | "close";
+export type ActionId = "addToPlaylist" | "removeFromPlaylist" | "addToLiked" | "removeFromLiked" | "toggleShuffle" | "toggleLoop" | "volumeUp" | "volumeDown" | "volumeMute" | "pause" | "showWindow" | "close";
 export type Level = "info" | "success" | "warning" | "error";
 export type Location = "user" | "app";
 export type PlaybackCommand = "play_pause" | "next" | "previous" | "shuffle" | "repeat";
@@ -106,6 +106,9 @@ export type Code =
   | "bulk_removed"
   | "library_busy"
   | "update_ready"
+  | "volume"
+  | "muted"
+  | "volume_unsupported"
   | "history_imported"
   | "history_not_found"
   | "update_failed"
@@ -197,6 +200,7 @@ export interface NowPlaying {
   shuffle: boolean;
   repeat: RepeatState;
   device: string | null;
+  volume: number | null;
   track: Track | null;
   liked: boolean;
   playlists: NowPlayingPlaylist[];
@@ -311,6 +315,8 @@ export const api = {
   grow_window: (delta_height: number) => call<void>("grow_window", [delta_height]),
   now_playing: () => call<NowPlaying>("now_playing", []),
   set_liked: (track_id: string, liked: boolean) => call<boolean>("set_liked", [track_id, liked]),
+  /** Set the active device's volume (0-100). Returns the value set. */
+  set_volume: (percent: number) => call<number>("set_volume", [percent]),
   set_in_playlist: (track_id: string, playlist_id: string, present: boolean) => call<boolean>("set_in_playlist", [track_id, playlist_id, present]),
   /** Start the Spotify app, then start playing on it once it shows up. */
   open_spotify: () => call<void>("open_spotify", []),

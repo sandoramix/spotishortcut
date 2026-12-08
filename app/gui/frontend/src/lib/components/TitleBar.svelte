@@ -5,6 +5,7 @@
   import CopyIcon from "@lucide/svelte/icons/copy";
   import MinusIcon from "@lucide/svelte/icons/minus";
   import SquareIcon from "@lucide/svelte/icons/square";
+  import CompactMenu from "$lib/components/CompactMenu.svelte";
   import XIcon from "@lucide/svelte/icons/x";
   import AppLogo from "$lib/components/AppLogo.svelte";
   import { api } from "$lib/api.gen";
@@ -42,6 +43,7 @@
   {#if !compact}<span class="text-xs font-medium text-muted-foreground">SpotiShortcut</span>{/if}
   <div class="ml-auto flex h-full items-center">
     {@render tools?.()}
+    {#if compact}<CompactMenu />{/if}
     <button class={cn("grid h-full place-items-center text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground", compact ? "w-8" : "w-11")}
       aria-label={t("window_minimize")} title={t("window_minimize")} onclick={() => api.window_minimize()}>
       <MinusIcon class="size-4" />

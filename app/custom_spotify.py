@@ -18,6 +18,8 @@ from app.history import HistoryRecorder
 from app.sync import LibrarySync, SyncResult
 from app.utils import SCOPES
 
+VOLUME_TRUST_SECONDS = 4.0  # how long our own volume change beats Spotify's report
+
 
 def track_params(track: Track, playlist: Optional[Playlist] = None) -> dict:
     """Message parameters for a track (artists stay a list)."""
@@ -63,6 +65,9 @@ class CustomSpotify:
         self.tools = LibraryTools(self)
         self.history = HistoryRecorder(self.api, self.db)
         self._liked_lock = threading.Lock()
+        self._volume_lock = threading.Lock()
+        self._volume: Optional[tuple[int, float]] = None  # (percent we set, when)
+        self._unmuted: Optional[int] = None  # volume before mute
         self._liked_cache: dict[str, tuple[bool, float]] = {}  # track id -> (liked, checked at)
         self.syncing = False
         self.sync_library()
@@ -127,6 +132,60 @@ class CustomSpotify:
             self.session.pause_playback()
         else:
             self.session.start_playback()
+
+    # ── volume ──────────────────────────────────────────────────────────────
+
+    def _device_volume(self) -> Optional[int]:
+        """The active device's volume. Right after a change the value we set
+        is used: Spotify reports the new one with a delay, and quick repeated
+        presses would otherwise all start from the old value."""
+        with self._volume_lock:
+            if self._volume and time.monotonic() - self._volume[1] < VOLUME_TRUST_SECONDS:
+                return self._volume[0]
+        playback = self._require_playback()
+        if not playback:
+            return None
+        device = playback.get("device") or {}
+        if not device.get("supports_volume", True) or device.get("volume_percent") is None:
+            log(Code.VOLUME_UNSUPPORTED, "warning", device=device.get("name") or "?")
+            return None
+        return int(device["volume_percent"])
+
+    def recent_volume(self) -> Optional[int]:
+        """The volume set here in the last few seconds, if any."""
+        with self._volume_lock:
+            if self._volume and time.monotonic() - self._volume[1] < VOLUME_TRUST_SECONDS:
+                return self._volume[0]
+        return None
+
+    def set_volume(self, percent: int, announce: bool = False) -> int:
+        percent = max(0, min(100, int(percent)))
+        self.session.volume(percent)
+        with self._volume_lock:
+            if percent > 0:
+                self._unmuted = None
+            self._volume = (percent, time.monotonic())
+        if announce:
+            log(Code.VOLUME, volume=percent)
+        return percent
+
+    def volume_step(self, delta: int) -> None:
+        current = self._device_volume()
+        if current is not None:
+            self.set_volume(current + delta, announce=True)
+
+    def mute_toggle(self) -> None:
+        """Volume 0, or back to the volume before muting."""
+        current = self._device_volume()
+        if current is None:
+            return
+        if current > 0:
+            self.set_volume(0)
+            with self._volume_lock:
+                self._unmuted = current
+            log(Code.MUTED)
+        else:
+            self.set_volume(self._unmuted or 50, announce=True)
 
     def devices(self) -> list[dict]:
         """Spotify apps the user is logged into right now (raw API items)."""

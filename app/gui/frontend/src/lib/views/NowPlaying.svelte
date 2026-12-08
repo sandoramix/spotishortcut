@@ -4,6 +4,7 @@
   import Cover from "$lib/components/Cover.svelte";
   import NothingPlaying from "$lib/components/NothingPlaying.svelte";
   import PlaybackControls from "$lib/components/PlaybackControls.svelte";
+  import VolumeControl from "$lib/components/VolumeControl.svelte";
   import PlaylistToggles from "$lib/components/PlaylistToggles.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -56,7 +57,7 @@
           <span class="w-10">{duration(track.duration_ms)}</span>
         </div>
         <div class="flex items-center justify-between">
-          <div class="w-28"></div>
+          <VolumeControl volume={d.volume ?? null} onChange={np.setVolume} class="w-28" />
           <PlaybackControls data={d} onCommand={np.command} />
           <div class="flex w-28 justify-end">
             <Button variant="ghost" class={cn("gap-2", d.liked ? "text-primary hover:text-primary" : "text-muted-foreground")}

@@ -13,6 +13,7 @@
   import Connecting from "$lib/views/Connecting.svelte";
   import MiniPlayer from "$lib/views/MiniPlayer.svelte";
   import NowPlaying from "$lib/views/NowPlaying.svelte";
+  import PlayerBar from "$lib/components/PlayerBar.svelte";
   import Playlists from "$lib/views/Playlists.svelte";
   import Settings from "$lib/views/Settings.svelte";
   import Setup from "$lib/views/Setup.svelte";
@@ -48,7 +49,8 @@
   <ShortcutEditor />
   <div class="flex h-full">
     <AppSidebar info={state.data} />
-    <main class="min-w-0 flex-1 overflow-y-auto">
+    <div class="flex min-w-0 flex-1 flex-col">
+    <main class="min-h-0 flex-1 overflow-y-auto">
       {#if ui.tab === "now"}
         <NowPlaying />
       {:else if ui.tab === "shortcuts"}
@@ -59,6 +61,8 @@
         <Settings tray={state.data.tray} />
       {/if}
     </main>
+    {#if ui.tab !== "now"}<PlayerBar />{/if}
+    </div>
   </div>
 {/if}
 </div>

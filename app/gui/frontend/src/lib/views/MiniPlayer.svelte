@@ -8,6 +8,9 @@
   import ListMusicIcon from "@lucide/svelte/icons/list-music";
   import MaximizeIcon from "@lucide/svelte/icons/maximize-2";
   import PinIcon from "@lucide/svelte/icons/pin";
+  import Volume2Icon from "@lucide/svelte/icons/volume-2";
+  import VolumeControl from "$lib/components/VolumeControl.svelte";
+  import CompactMenu from "$lib/components/CompactMenu.svelte";
   import SearchIcon from "@lucide/svelte/icons/search";
   import Cover from "$lib/components/Cover.svelte";
   import NothingPlaying from "$lib/components/NothingPlaying.svelte";
@@ -28,6 +31,7 @@
   const client = useQueryClient();
   let filter = $state("");
   let showOpacity = $state(false);
+  let showVolume = $state(false);
 
   // Playlists show when the window is tall enough; the button grows/shrinks it.
   const PLAYLISTS_HEIGHT = 240;
@@ -106,14 +110,22 @@
       <div class="mt-1.5 flex items-center justify-between">
         <PlaybackControls data={d} onCommand={np.command} compact />
         <div class="flex items-center">
+          {@render tool(t("volume_label"), () => (showVolume = !showVolume), Volume2Icon, showVolume)}
           {@render tool(t("mini_opacity"), () => (showOpacity = !showOpacity), BlendIcon, showOpacity)}
           {@render tool(t("mini_playlists"), () => api.grow_window(playlistsShown ? -PLAYLISTS_HEIGHT : PLAYLISTS_HEIGHT),
             ListMusicIcon, playlistsShown)}
           {@render tool(info.on_top ? t("mini_unpin") : t("mini_pin"), () => pin.mutate(!info.on_top), PinIcon, info.on_top)}
           {@render tool(t("mini_expand"), () => expand.mutate(), MaximizeIcon)}
+          {#if !info.custom_titlebar}<CompactMenu small />{/if}
         </div>
       </div>
 
+      {#if showVolume}
+        <div class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <VolumeControl volume={d.volume ?? null} onChange={np.setVolume} compact class="flex-1" />
+          <span class="w-8 text-right tabular-nums">{d.volume ?? "–"}{d.volume !== null && d.volume !== undefined ? "%" : ""}</span>
+        </div>
+      {/if}
       {#if showOpacity}
         <label class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
           <BlendIcon class="size-3.5" />

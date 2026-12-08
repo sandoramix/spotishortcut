@@ -49,6 +49,12 @@ export function useNowPlaying() {
     onSettled: refetch,
   }));
 
+  const volume = createMutation(() => ({
+    mutationFn: (percent: number) => api.set_volume(percent),
+    onMutate: (percent) => optimistic((d) => ({ ...d, volume: percent })),
+    onError: rollback,
+  }));
+
   const playback = createMutation(() => ({
     mutationFn: (command: PlaybackCommand) => api.playback(command),
     onSettled: () => setTimeout(refetch, 300), // give Spotify a moment to apply it
@@ -77,6 +83,7 @@ export function useNowPlaying() {
     setInPlaylist: (playlistId: string, present: boolean) => togglePlaylist.mutate({ playlistId, present }),
     setLiked: (liked: boolean) => toggleLiked.mutate(liked),
     command: (command: PlaybackCommand) => playback.mutate(command),
+    setVolume: (percent: number) => volume.mutate(percent),
   };
 }
 

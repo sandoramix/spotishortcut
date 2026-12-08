@@ -22,6 +22,9 @@ TGL_SHUFFLE="toggleShuffle"
 PAUSE="pause"
 CLOSE="close"
 SHOW_WINDOW="showWindow"
+VOLUME_UP="volumeUp"
+VOLUME_DOWN="volumeDown"
+VOLUME_MUTE="volumeMute"
 
 
 # PYNPUT UTILS

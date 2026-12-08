@@ -19,7 +19,9 @@ from pathlib import Path
 from app.events import log
 from app.messages import Code
 from app.utils import (ADD_TO_LIKED, ADD_TO_PLAYLIST, PAUSE, REM_FR_LIKED, REM_FR_PLAYLIST, TGL_LOOP,
-                       TGL_SHUFFLE, forgeHotkey, formatKey, isSpecialKey, sortedHotkey)
+                       TGL_SHUFFLE, VOLUME_DOWN, VOLUME_MUTE, VOLUME_UP, forgeHotkey, formatKey, isSpecialKey, sortedHotkey)
+
+VOLUME_STEP = 5  # percent per volume up/down press
 
 # action id -> handler(playlist_id or None)
 Handlers = dict[str, Callable[[Optional[str]], None]]
@@ -35,6 +37,9 @@ def spotify_handlers(spotify) -> Handlers:
         REM_FR_LIKED: lambda _: spotify.remove_current_from_liked(),
         TGL_LOOP: lambda _: spotify.loop_toggle(),
         TGL_SHUFFLE: lambda _: spotify.shuffle_toggle(),
+        VOLUME_UP: lambda _: spotify.volume_step(VOLUME_STEP),
+        VOLUME_DOWN: lambda _: spotify.volume_step(-VOLUME_STEP),
+        VOLUME_MUTE: lambda _: spotify.mute_toggle(),
     }
 
 

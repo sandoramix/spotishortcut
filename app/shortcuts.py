@@ -18,14 +18,14 @@ from app.db import Shortcut
 from app.messages import Code, Message, message
 from app.paths import CONFIG_EXAMPLE
 from app.utils import (ADD_TO_LIKED, ADD_TO_PLAYLIST, CLOSE, PAUSE, REM_FR_LIKED, REM_FR_PLAYLIST,
-                       SHOW_WINDOW, TGL_LOOP, TGL_SHUFFLE, sortedHotkey)
+                       SHOW_WINDOW, TGL_LOOP, TGL_SHUFFLE, VOLUME_DOWN, VOLUME_MUTE, VOLUME_UP, sortedHotkey)
 
 __all__ = ["ACTIONS", "ACTIONS_BY_ID", "ActionId", "ActionInfo", "Shortcut", "conflicts", "load", "normalize_hotkey",
            "save", "validate"]
 
 
 ActionId = Literal["addToPlaylist", "removeFromPlaylist", "addToLiked", "removeFromLiked", "toggleShuffle",
-                   "toggleLoop", "pause", "showWindow", "close"]
+                   "toggleLoop", "volumeUp", "volumeDown", "volumeMute", "pause", "showWindow", "close"]
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,9 @@ ACTIONS: list[ActionInfo] = [
     ActionInfo(REM_FR_LIKED),
     ActionInfo(TGL_SHUFFLE),
     ActionInfo(TGL_LOOP),
+    ActionInfo(VOLUME_UP),
+    ActionInfo(VOLUME_DOWN),
+    ActionInfo(VOLUME_MUTE),
     ActionInfo(PAUSE),
     ActionInfo(SHOW_WINDOW),
     ActionInfo(CLOSE),

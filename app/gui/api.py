@@ -53,6 +53,13 @@ _LIKED_TTL = 20.0  # seconds before re-asking Spotify whether a track is liked
 PLAY_LIMIT = 100  # songs per "play these" (Spotify's queue takes a list of uris)
 
 
+def _volume(device: dict, recent: Optional[int]) -> Optional[int]:
+    """The device's volume; one we just set wins over Spotify's (delayed) report."""
+    if not device.get("supports_volume", True) or device.get("volume_percent") is None:
+        return None
+    return recent if recent is not None else int(device["volume_percent"])
+
+
 def _iso(seconds: Optional[int]) -> Optional[str]:
     return None if seconds is None else datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -170,6 +177,7 @@ class Api:
             shuffle=bool(pb.get("shuffle_state")),
             repeat=pb.get("repeat_state") or "off",
             device=(pb.get("device") or {}).get("name"),
+            volume=_volume(pb.get("device") or {}, sp.recent_volume()),
         )
         track = Track.from_api(pb.get("item"))
         if track is None:
@@ -187,6 +195,13 @@ class Api:
 
     def set_liked(self, track_id: str, liked: bool) -> bool:
         return self._spotify().set_liked(liked, self._track(track_id))
+
+    def set_volume(self, percent: int) -> int:
+        """Set the active device's volume (0-100). Returns the value set."""
+        try:
+            return self._spotify().set_volume(percent)
+        except SpotifyException as e:
+            raise AppError(Code.NO_PLAYBACK if e.http_status == 404 else Code.SPOTIFY_REFUSED, error=str(e.msg))
 
     def set_in_playlist(self, track_id: str, playlist_id: str, present: bool) -> bool:
         return self._spotify().set_in_playlist(playlist_id, present, self._track(track_id))

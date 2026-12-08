@@ -75,6 +75,9 @@ class Code(str, Enum):
     BULK_REMOVED = "bulk_removed"
     LIBRARY_BUSY = "library_busy"
     UPDATE_READY = "update_ready"
+    VOLUME = "volume"
+    MUTED = "muted"
+    VOLUME_UNSUPPORTED = "volume_unsupported"
     HISTORY_IMPORTED = "history_imported"
     HISTORY_NOT_FOUND = "history_not_found"
     UPDATE_FAILED = "update_failed"
@@ -145,6 +148,9 @@ ENGLISH: dict[Code, str] = {
     Code.BULK_REMOVED: "Removed {count} songs from {target}",
     Code.HISTORY_IMPORTED: "Listening history: {added} new plays imported ({plays} found)",
     Code.HISTORY_NOT_FOUND: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder.",
+    Code.VOLUME: "Volume {volume}%",
+    Code.MUTED: "Muted",
+    Code.VOLUME_UNSUPPORTED: "{device} doesn't let apps change its volume",
     Code.UPDATE_READY: "SpotiShortcut {version} is ready: restart to update",
     Code.UPDATE_FAILED: "Update failed: {error}",
     Code.LIBRARY_BUSY: "Another library change is still running: wait for it to finish",

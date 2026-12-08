@@ -72,6 +72,7 @@ class NowPlaying(BaseModel):
     shuffle: bool = False
     repeat: RepeatState = "off"
     device: Optional[str] = None
+    volume: Optional[int] = None  # percent; None: the device doesn't allow changing it
     track: Optional[Track] = None
     liked: bool = False
     playlists: list[NowPlayingPlaylist] = []
