@@ -7,6 +7,7 @@
   import Cover from "$lib/components/Cover.svelte";
   import PlaybackControls from "$lib/components/PlaybackControls.svelte";
   import PlaylistToggles from "$lib/components/PlaylistToggles.svelte";
+  import SeekBar from "$lib/components/SeekBar.svelte";
   import VolumeControl from "$lib/components/VolumeControl.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -43,11 +44,9 @@
   {@const d = np.data}
   {@const track = np.track}
   <div class="relative flex h-[4.5rem] shrink-0 items-center gap-4 border-t bg-sidebar/95 px-4 backdrop-blur-xl">
-    <!-- progress along the top edge -->
-    <div class="absolute inset-x-0 top-0 h-0.5 bg-foreground/5">
-      <div class="h-full bg-primary transition-[width] duration-500 ease-linear"
-        style:width="{(np.elapsed / (track.duration_ms || 1)) * 100}%"></div>
-    </div>
+    <!-- position along the top edge: a hairline that grows into a seek bar on hover -->
+    <SeekBar elapsed={np.elapsed} total={track.duration_ms ?? 0} onSeek={np.seek} bare thin
+      class="absolute inset-x-0 -top-1.5 z-10" />
 
     <button class="flex min-w-0 flex-1 items-center gap-3 text-left" title={t("nav_now")} onclick={() => (ui.tab = "now")}>
       <Cover src={track.album?.image_url} class="size-11 rounded-md" />

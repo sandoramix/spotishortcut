@@ -108,6 +108,10 @@ export type Code =
   | "update_ready"
   | "playback_paused"
   | "playback_resumed"
+  | "playlist_created"
+  | "playlist_updated"
+  | "playlist_deleted"
+  | "playlist_name_empty"
   | "skipped_next"
   | "skipped_previous"
   | "volume"
@@ -218,6 +222,12 @@ export interface NowPlayingPlaylist {
   contains: boolean;
 }
 
+export interface PlaylistDetails {
+  name: string;
+  description: string;
+  public: boolean;
+}
+
 export interface PlaylistRef {
   id: string;
   name: string;
@@ -319,6 +329,8 @@ export const api = {
   grow_window: (delta_height: number) => call<void>("grow_window", [delta_height]),
   now_playing: () => call<NowPlaying>("now_playing", []),
   set_liked: (track_id: string, liked: boolean) => call<boolean>("set_liked", [track_id, liked]),
+  /** Jump to a position in the playing song. */
+  seek: (track_id: string, position_ms: number) => call<void>("seek", [track_id, position_ms]),
   /** Set the active device's volume (0-100). Returns the value set. */
   set_volume: (percent: number) => call<number>("set_volume", [percent]),
   set_in_playlist: (track_id: string, playlist_id: string, present: boolean) => call<boolean>("set_in_playlist", [track_id, playlist_id, present]),
@@ -337,6 +349,8 @@ export const api = {
   library_tracks: (source: string) => call<LibraryTrack[]>("library_tracks", [source]),
   /** Play these songs (at most PLAY_LIMIT) on the active device. */
   tracks_play: (track_ids: string[]) => call<number>("tracks_play", [track_ids]),
+  /** Play a song of a playlist / Liked Songs ("liked"), the rest of it following. With `queue` (the songs shown, from this one on), those are played instead (at most PLAY_LIMIT). */
+  track_play: (source: string, track_id: string, queue: string[]) => call<void>("track_play", [source, track_id, queue]),
   /** Add songs to a playlist or Liked Songs ("liked"); with a name, to a new playlist instead. */
   tracks_add: (track_ids: string[], target: string, new_playlist_name: string | null) => call<TracksAdded>("tracks_add", [track_ids, target, new_playlist_name]),
   /** Remove songs from a playlist, or unlike them (source "liked"). */
@@ -345,6 +359,11 @@ export const api = {
   history_import: (kind: "zip" | "folder") => call<HistoryImport | null>("history_import", [kind]),
   /** Forget the whole listening history. */
   history_clear: () => call<void>("history_clear", []),
+  playlist_details: (playlist_id: string) => call<PlaylistDetails>("playlist_details", [playlist_id]),
+  /** Create an own playlist; returns its id. */
+  playlist_create: (details: PlaylistDetails) => call<string>("playlist_create", [details]),
+  playlist_update: (playlist_id: string, details: PlaylistDetails) => call<void>("playlist_update", [playlist_id, details]),
+  playlist_delete: (playlist_id: string) => call<void>("playlist_delete", [playlist_id]),
   set_playlist_visible: (playlist_id: string, visible: boolean) => call<void>("set_playlist_visible", [playlist_id, visible]),
   sync_now: () => call<boolean>("sync_now", []),
   /** Add every song of a playlist to `target` ("liked" for Liked Songs, or a playlist id), or remove them all from it; removing from the playlist itself empties it. Returns how many songs changed. */

@@ -289,6 +289,11 @@ class Database:
             )
             conn.execute("UPDATE playlist SET snapshot_id = NULL WHERE id = ?", (playlist_id,))
 
+    def delete_playlist(self, playlist_id: str) -> None:
+        with self._transaction() as conn:
+            conn.execute("DELETE FROM playlist WHERE id = ?", (playlist_id,))
+            conn.execute("DELETE FROM hidden_playlist WHERE playlist_id = ?", (playlist_id,))
+
     def delete_playlists_except(self, keep_ids: Iterable[str]) -> int:
         """Drop playlists that are gone remotely (their links cascade)."""
         keep = set(keep_ids)

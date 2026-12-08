@@ -60,6 +60,18 @@ class SpotifyApi:
         return self.session._post("me/playlists", payload={"name": name, "description": description,
                                                             "public": public})
 
+    def playlist_details(self, playlist_id: str) -> dict[str, Any]:
+        return self.session._get(f"playlists/{playlist_id}", fields="id,name,description,public")
+
+    def update_playlist(self, playlist_id: str, name: str, description: str, public: bool) -> None:
+        self.session._put(f"playlists/{playlist_id}", payload={"name": name, "description": description,
+                                                                "public": public})
+
+    def delete_playlist(self, playlist_id: str) -> None:
+        """Remove an own playlist from the library (Spotify's "delete": it can
+        be recovered from the account page for 90 days)."""
+        self.session._delete("me/library", uris=f"spotify:playlist:{playlist_id}")
+
     # ── liked songs (library) ───────────────────────────────────────────────
 
     def liked_songs(self) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -81,6 +93,10 @@ class SpotifyApi:
         """The last 50 plays: (ISO played_at, raw track), newest first."""
         page = self.session._get("me/player/recently-played", limit=50)
         return [(i["played_at"], i["track"]) for i in page.get("items") or [] if i.get("played_at") and i.get("track")]
+
+    def play_in_context(self, context_uri: str, track_id: str) -> None:
+        """Play a playlist / Liked Songs starting at one of its songs."""
+        self.session.start_playback(context_uri=context_uri, offset={"uri": track_uri(track_id)})
 
     def play_tracks(self, track_ids: list[str]) -> None:
         """Replace the queue with these songs and play them (active device)."""

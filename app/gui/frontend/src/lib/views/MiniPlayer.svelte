@@ -10,6 +10,7 @@
   import PinIcon from "@lucide/svelte/icons/pin";
   import Volume2Icon from "@lucide/svelte/icons/volume-2";
   import VolumeControl from "$lib/components/VolumeControl.svelte";
+  import SeekBar from "$lib/components/SeekBar.svelte";
   import CompactMenu from "$lib/components/CompactMenu.svelte";
   import SearchIcon from "@lucide/svelte/icons/search";
   import Cover from "$lib/components/Cover.svelte";
@@ -98,14 +99,7 @@
         </Button>
       </div>
 
-      <div class="mt-2.5 flex items-center gap-2 text-[10px] text-muted-foreground tabular-nums">
-        <span>{duration(np.elapsed)}</span>
-        <div class="h-1 flex-1 overflow-hidden rounded-full bg-foreground/10">
-          <div class="h-full rounded-full bg-primary transition-[width] duration-500 ease-linear"
-            style:width="{(np.elapsed / (track.duration_ms || 1)) * 100}%"></div>
-        </div>
-        <span>{duration(track.duration_ms)}</span>
-      </div>
+      <SeekBar elapsed={np.elapsed} total={track.duration_ms ?? 0} onSeek={np.seek} class="mt-2 text-[10px]" />
 
       <div class="mt-1.5 flex items-center justify-between">
         <PlaybackControls data={d} onCommand={np.command} compact />

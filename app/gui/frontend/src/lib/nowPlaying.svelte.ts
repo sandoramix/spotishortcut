@@ -55,6 +55,13 @@ export function useNowPlaying() {
     onError: rollback,
   }));
 
+  // Seek: the position moves at once (the poll keeps it, see Api.now_playing).
+  const seek = createMutation(() => ({
+    mutationFn: (ms: number) => api.seek(query.data!.track!.id, ms),
+    onMutate: (ms) => optimistic((d) => ({ ...d, progress_ms: ms })),
+    onError: rollback,
+  }));
+
   const playback = createMutation(() => ({
     mutationFn: (command: PlaybackCommand) => api.playback(command),
     onSettled: () => setTimeout(refetch, 300), // give Spotify a moment to apply it
@@ -84,6 +91,7 @@ export function useNowPlaying() {
     setLiked: (liked: boolean) => toggleLiked.mutate(liked),
     command: (command: PlaybackCommand) => playback.mutate(command),
     setVolume: (percent: number) => volume.mutate(percent),
+    seek: (ms: number) => seek.mutate(ms),
   };
 }
 

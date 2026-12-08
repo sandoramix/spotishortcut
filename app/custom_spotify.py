@@ -19,6 +19,8 @@ from app.sync import LibrarySync, SyncResult
 from app.utils import SCOPES
 
 VOLUME_TRUST_SECONDS = 4.0  # how long our own volume change beats Spotify's report
+VOLUME_SEEN_SECONDS = 5.0  # how long a volume read from Spotify is used by hotkeys
+SEEK_TRUST_SECONDS = 3.0  # same for a seek: Spotify reports the old position for a moment
 
 
 def track_params(track: Track, playlist: Optional[Playlist] = None) -> dict:
@@ -68,6 +70,8 @@ class CustomSpotify:
         self._volume_lock = threading.Lock()
         self._volume: Optional[tuple[int, float]] = None  # (percent we set, when)
         self._unmuted: Optional[int] = None  # volume before mute
+        self._seen_volume: Optional[tuple[int, float]] = None  # (percent Spotify reported, when)
+        self._seek: Optional[tuple[str, int, float]] = None  # (track id, position ms, when)
         self._liked_cache: dict[str, tuple[bool, float]] = {}  # track id -> (liked, checked at)
         self.syncing = False
         self.sync_library()
@@ -144,6 +148,8 @@ class CustomSpotify:
         with self._volume_lock:
             if self._volume and time.monotonic() - self._volume[1] < VOLUME_TRUST_SECONDS:
                 return self._volume[0]
+            if self._seen_volume and time.monotonic() - self._seen_volume[1] < VOLUME_SEEN_SECONDS:
+                return self._seen_volume[0]
         playback = self._require_playback()
         if not playback:
             return None
@@ -152,6 +158,15 @@ class CustomSpotify:
             log(Code.VOLUME_UNSUPPORTED, "warning", device=device.get("name") or "?")
             return None
         return int(device["volume_percent"])
+
+    def note_volume(self, percent: Optional[int]) -> None:
+        """A volume just read from Spotify (the GUI polls it): hotkeys can
+        start from it without asking again."""
+        if percent is None:
+            return
+        with self._volume_lock:
+            if not (self._volume and time.monotonic() - self._volume[1] < VOLUME_TRUST_SECONDS):
+                self._seen_volume = (percent, time.monotonic())
 
     def recent_volume(self) -> Optional[int]:
         """The volume set here in the last few seconds, if any."""
@@ -188,6 +203,26 @@ class CustomSpotify:
             log(Code.MUTED)
         else:
             self.set_volume(self._unmuted or 50, announce=True)
+
+    # ── seek ────────────────────────────────────────────────────────────────
+
+    def seek(self, track_id: str, position_ms: int) -> None:
+        position_ms = max(0, int(position_ms))
+        self.session.seek_track(position_ms)
+        with self._volume_lock:
+            self._seek = (track_id, position_ms, time.monotonic())
+
+    def recent_position(self, track_id: str, playing: bool) -> Optional[int]:
+        """Where a seek made here in the last seconds put this track (moving on
+        since then while playing), or None."""
+        with self._volume_lock:
+            if not self._seek or self._seek[0] != track_id:
+                return None
+            _, position, at = self._seek
+        since = time.monotonic() - at
+        if since >= SEEK_TRUST_SECONDS:
+            return None
+        return position + int(since * 1000) if playing else position
 
     def devices(self) -> list[dict]:
         """Spotify apps the user is logged into right now (raw API items)."""

@@ -197,3 +197,9 @@ class HistoryImport(BaseModel):
 class TracksAdded(BaseModel):
     added: int
     target: str  # playlist name
+
+
+class PlaylistDetails(BaseModel):
+    name: str
+    description: str
+    public: bool

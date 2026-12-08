@@ -77,6 +77,10 @@ class Code(str, Enum):
     UPDATE_READY = "update_ready"
     PLAYBACK_PAUSED = "playback_paused"
     PLAYBACK_RESUMED = "playback_resumed"
+    PLAYLIST_CREATED = "playlist_created"
+    PLAYLIST_UPDATED = "playlist_updated"
+    PLAYLIST_DELETED = "playlist_deleted"
+    PLAYLIST_NAME_EMPTY = "playlist_name_empty"
     SKIPPED_NEXT = "skipped_next"
     SKIPPED_PREVIOUS = "skipped_previous"
     VOLUME = "volume"
@@ -154,6 +158,10 @@ ENGLISH: dict[Code, str] = {
     Code.HISTORY_NOT_FOUND: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder.",
     Code.PLAYBACK_PAUSED: "Paused",
     Code.PLAYBACK_RESUMED: "Playing",
+    Code.PLAYLIST_CREATED: "Playlist {playlist} created",
+    Code.PLAYLIST_UPDATED: "Playlist {playlist} saved",
+    Code.PLAYLIST_DELETED: "Playlist {playlist} deleted",
+    Code.PLAYLIST_NAME_EMPTY: "Give the playlist a name",
     Code.SKIPPED_NEXT: "Next song",
     Code.SKIPPED_PREVIOUS: "Previous song",
     Code.VOLUME: "Volume {volume}%",

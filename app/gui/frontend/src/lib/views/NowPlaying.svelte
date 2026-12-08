@@ -5,10 +5,11 @@
   import NothingPlaying from "$lib/components/NothingPlaying.svelte";
   import PlaybackControls from "$lib/components/PlaybackControls.svelte";
   import VolumeControl from "$lib/components/VolumeControl.svelte";
+  import SeekBar from "$lib/components/SeekBar.svelte";
   import PlaylistToggles from "$lib/components/PlaylistToggles.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
-  import { duration, joinArtists } from "$lib/format";
+  import { joinArtists } from "$lib/format";
   import { t } from "$lib/i18n/index.svelte";
   import { useNowPlaying } from "$lib/nowPlaying.svelte";
   import { cn } from "$lib/utils";
@@ -48,14 +49,7 @@
       </section>
 
       <section class="surface space-y-3 p-4">
-        <div class="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
-          <span class="w-10 text-right">{duration(np.elapsed)}</span>
-          <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/10">
-            <div class="h-full rounded-full bg-primary transition-[width] duration-500 ease-linear"
-              style:width="{(np.elapsed / (track.duration_ms || 1)) * 100}%"></div>
-          </div>
-          <span class="w-10">{duration(track.duration_ms)}</span>
-        </div>
+        <SeekBar elapsed={np.elapsed} total={track.duration_ms ?? 0} onSeek={np.seek} class="text-xs" />
         <div class="flex items-center justify-between">
           <VolumeControl volume={d.volume ?? null} onChange={np.setVolume} class="w-28" />
           <PlaybackControls data={d} onCommand={np.command} />

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import html
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +37,8 @@ from app.gui import native
 from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
                             ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult,
-                            HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded)
+                            HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded,
+                            PlaylistDetails)
 from app import history
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
@@ -51,6 +53,13 @@ _LIKED_TTL = 20.0  # seconds before re-asking Spotify whether a track is liked
 
 
 PLAY_LIMIT = 100  # songs per "play these" (Spotify's queue takes a list of uris)
+
+
+def _playlist_name(details: PlaylistDetails) -> str:
+    name = details.name.strip()
+    if not name:
+        raise AppError(Code.PLAYLIST_NAME_EMPTY)
+    return name[:100]
 
 
 def _volume(device: dict, recent: Optional[int]) -> Optional[int]:
@@ -179,9 +188,13 @@ class Api:
             device=(pb.get("device") or {}).get("name"),
             volume=_volume(pb.get("device") or {}, sp.recent_volume()),
         )
+        sp.note_volume(_volume(pb.get("device") or {}, None))
         track = Track.from_api(pb.get("item"))
         if track is None:
             return result
+        recent = sp.recent_position(track.id, result.is_playing)
+        if recent is not None:
+            result.progress_ms = min(recent, track.duration_ms or recent)
         with self._lock:
             self._tracks[track.id] = track
         containing = {p.id for p in sp.db.playlists_containing(track.id)}
@@ -195,6 +208,13 @@ class Api:
 
     def set_liked(self, track_id: str, liked: bool) -> bool:
         return self._spotify().set_liked(liked, self._track(track_id))
+
+    def seek(self, track_id: str, position_ms: int) -> None:
+        """Jump to a position in the playing song."""
+        try:
+            self._spotify().seek(track_id, position_ms)
+        except SpotifyException as e:
+            raise AppError(Code.NO_PLAYBACK if e.http_status == 404 else Code.SPOTIFY_REFUSED, error=str(e.msg))
 
     def set_volume(self, percent: int) -> int:
         """Set the active device's volume (0-100). Returns the value set."""
@@ -321,6 +341,23 @@ class Api:
             raise AppError(Code.SPOTIFY_REFUSED, error=str(e.msg))
         return len(ids)
 
+    def track_play(self, source: str, track_id: str, queue: list[str]) -> None:
+        """Play a song of a playlist / Liked Songs ("liked"), the rest of it
+        following. With `queue` (the songs shown, from this one on), those
+        are played instead (at most PLAY_LIMIT)."""
+        sp = self._spotify()
+        try:
+            if queue:
+                sp.api.play_tracks(queue[:PLAY_LIMIT])
+            elif source == LIKED:
+                sp.api.play_in_context(f"spotify:user:{sp.user_id}:collection", track_id)
+            else:
+                sp.api.play_in_context(f"spotify:playlist:{source}", track_id)
+        except SpotifyException as e:
+            if e.http_status == 404:
+                raise AppError(Code.NO_PLAYBACK)
+            raise AppError(Code.SPOTIFY_REFUSED, error=str(e.msg))
+
     def tracks_add(self, track_ids: list[str], target: str, new_playlist_name: Optional[str]) -> TracksAdded:
         """Add songs to a playlist or Liked Songs ("liked"); with a name,
         to a new playlist instead."""
@@ -359,6 +396,36 @@ class Api:
     def history_clear(self) -> None:
         """Forget the whole listening history."""
         self._spotify().db.clear_history()
+
+    # ── playlist create / edit / delete ─────────────────────────────────────
+
+    def playlist_details(self, playlist_id: str) -> PlaylistDetails:
+        raw = self._spotify().api.playlist_details(playlist_id)
+        return PlaylistDetails(name=raw.get("name") or "", description=html.unescape(raw.get("description") or ""),
+                               public=bool(raw.get("public")))
+
+    def playlist_create(self, details: PlaylistDetails) -> str:
+        """Create an own playlist; returns its id."""
+        sp = self._spotify()
+        name = _playlist_name(details)
+        playlist_id = sp.api.create_playlist(name, details.description.strip(), details.public)["id"]
+        sp.sync.sync_playlist(playlist_id)
+        log(Code.PLAYLIST_CREATED, "success", playlist=name)
+        return playlist_id
+
+    def playlist_update(self, playlist_id: str, details: PlaylistDetails) -> None:
+        sp = self._spotify()
+        name = _playlist_name(details)
+        sp.api.update_playlist(playlist_id, name, details.description.strip(), details.public)
+        sp.sync.sync_playlist(playlist_id)
+        log(Code.PLAYLIST_UPDATED, "success", playlist=name)
+
+    def playlist_delete(self, playlist_id: str) -> None:
+        sp = self._spotify()
+        playlist = sp.db.get_playlist(playlist_id)
+        sp.api.delete_playlist(playlist_id)
+        sp.db.delete_playlist(playlist_id)
+        log(Code.PLAYLIST_DELETED, "success", playlist=playlist.name if playlist else playlist_id)
 
     def set_playlist_visible(self, playlist_id: str, visible: bool) -> None:
         self._spotify().db.set_playlist_visible(playlist_id, visible)

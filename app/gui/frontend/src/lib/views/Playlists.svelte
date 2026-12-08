@@ -12,6 +12,9 @@
   import ListChecksIcon from "@lucide/svelte/icons/list-checks";
   import ListPlusIcon from "@lucide/svelte/icons/list-plus";
   import PlayIcon from "@lucide/svelte/icons/play";
+  import PencilIcon from "@lucide/svelte/icons/pencil";
+  import PlusIcon from "@lucide/svelte/icons/plus";
+  import PlaylistEditDialog from "$lib/components/PlaylistEditDialog.svelte";
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import SearchIcon from "@lucide/svelte/icons/search";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
@@ -55,8 +58,40 @@
   let search = $state("");
   let unplayed = $state<Unplayed>("any");
   let groupBy = $state<GroupBy>("none");
-  let sortKey = $state<SortKey>("title");
+  // Default: the playlist's own order (oldest added first; Liked Songs newest first).
+  let sortKey = $state<SortKey>("added");
   let sortAsc = $state(true);
+  const naturalOrder = $derived(sortKey === "added" && sortAsc === !isLiked);
+
+  // Click to play: inside the playlist (Spotify continues with it) when the
+  // list shows it as it is; otherwise the songs shown, from the clicked one on.
+  const nowPlaying = createQuery(() => queries.nowPlaying());
+  const playingId = $derived(nowPlaying.data?.track?.id ?? null);
+  const playOne = createMutation(() => ({
+    mutationFn: (trackId: string) => {
+      const asIs = naturalOrder && !search && unplayed === "any";
+      const ids = shown.map((x) => x.track.id);
+      return api.track_play(selectedId!, trackId, asIs ? [] : ids.slice(ids.indexOf(trackId)));
+    },
+    onSuccess: () => setTimeout(() => client.invalidateQueries({ queryKey: keys.nowPlaying }), 400),
+  }));
+  function rowDblClick(ev: MouseEvent, trackId: string) {
+    if ((ev.target as HTMLElement).closest("button, input")) return;
+    playOne.mutate(trackId);
+  }
+
+  // Playlist create / edit / delete.
+  let editOpen = $state(false);
+  let editId = $state<string | null>(null);
+  let deleteOpen = $state(false);
+  const deletePlaylist = createMutation(() => ({
+    mutationFn: (id: string) => api.playlist_delete(id),
+    onSuccess: () => {
+      selectedId = null;
+      client.invalidateQueries({ queryKey: keys.playlists });
+      invalidateLibrary();
+    },
+  }));
 
   const shown = $derived(sortEntries(
     (entries.data ?? []).filter((e) => matches(e, search) && notPlayedIn(e, unplayed)), sortKey, sortAsc));
@@ -66,7 +101,7 @@
     if (sortKey === key) sortAsc = !sortAsc;
     else {
       sortKey = key;
-      sortAsc = key === "title" || key === "last_played"; // last played: oldest (or never) first
+      sortAsc = key === "title" || key === "last_played" || (key === "added" && !isLiked); // last played: oldest (or never) first
     }
   }
 
@@ -176,9 +211,15 @@
   <div class="flex w-72 shrink-0 flex-col border-r bg-sidebar">
     <div class="flex items-center justify-between gap-2 p-4 pb-2">
       <h1 class="text-xl font-semibold tracking-tight">{t("nav_playlists")}</h1>
-      <Button variant="ghost" size="sm" disabled={sync.isPending} onclick={() => sync.mutate()}>
-        <RefreshIcon /> {t("playlists_sync")}
-      </Button>
+      <div class="flex items-center">
+        <Button variant="ghost" size="icon-sm" aria-label={t("playlist_new_title")} title={t("playlist_new_title")}
+          onclick={() => { editId = null; editOpen = true; }}>
+          <PlusIcon />
+        </Button>
+        <Button variant="ghost" size="sm" disabled={sync.isPending} onclick={() => sync.mutate()}>
+          <RefreshIcon /> {t("playlists_sync")}
+        </Button>
+      </div>
     </div>
     <p class="px-4 pb-2 text-xs text-muted-foreground">{t("playlists_subtitle")}</p>
     <div class="px-3 pb-3">
@@ -230,9 +271,15 @@
             </p>
           </div>
           {#if selected}
-            <Button variant="secondary" size="sm" class="shrink-0" onclick={() => (bulkOpen = true)}>
-              <ListChecksIcon /> {t("playlists_bulk")}
-            </Button>
+            <div class="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" size="icon-sm" aria-label={t("common_edit")} title={t("common_edit")}
+                onclick={() => { editId = selected.id; editOpen = true; }}><PencilIcon /></Button>
+              <Button variant="ghost" size="icon-sm" class="text-destructive" aria-label={t("common_delete")} title={t("common_delete")}
+                onclick={() => (deleteOpen = true)}><TrashIcon /></Button>
+              <Button variant="secondary" size="sm" onclick={() => (bulkOpen = true)}>
+                <ListChecksIcon /> {t("playlists_bulk")}
+              </Button>
+            </div>
           {/if}
         </div>
         {#if selected}<PlaylistHotkeys playlistId={selected.id} />{/if}
@@ -293,14 +340,21 @@
               {/if}
               {#each g.entries as e (e.track.id)}
                 {@const on = chosen.has(e.track.id)}
-                <tr class={cn("group border-b border-border/50 hover:bg-accent/40", on && "bg-primary/10 hover:bg-primary/15")}>
+                <tr class={cn("group border-b border-border/50 hover:bg-accent/40", on && "bg-primary/10 hover:bg-primary/15")}
+                  ondblclick={(ev) => rowDblClick(ev, e.track.id)}>
                   <td class="px-2"><input type="checkbox" class="size-4 accent-primary" checked={on}
                     aria-label={e.track.name} onchange={(ev) => toggle([e.track.id], ev.currentTarget.checked)} /></td>
                   <td class="py-1.5 pr-2">
                     <div class="flex items-center gap-3">
-                      <Cover src={e.track.album?.image_url} class="size-9" />
+                      <button class="group/cover relative size-9 shrink-0" aria-label={t("library_play_song", { track: e.track.name })}
+                        title={t("library_play_song", { track: e.track.name })} onclick={() => playOne.mutate(e.track.id)}>
+                        <Cover src={e.track.album?.image_url} class="size-9" />
+                        <span class="absolute inset-0 grid place-items-center rounded-md bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                          <PlayIcon class="size-4 fill-current" />
+                        </span>
+                      </button>
                       <div class="min-w-0">
-                        <div class="truncate">{e.track.name}</div>
+                        <div class={cn("truncate", e.track.id === playingId && "font-medium text-primary")}>{e.track.name}</div>
                         <div class="truncate text-xs text-muted-foreground">{joinArtists(e.track)}</div>
                       </div>
                     </div>
@@ -344,6 +398,14 @@
 </div>
 
 <LikedPlaylistsDialog bind:open={likedOpen} />
+<PlaylistEditDialog bind:open={editOpen} playlistId={editId} onCreated={(id) => open(id)} />
+<ConfirmDialog
+  bind:open={deleteOpen}
+  title={t("playlist_delete_title", { playlist: selected?.name ?? "" })}
+  description={t("playlist_delete_description")}
+  confirmLabel={t("common_delete")}
+  onConfirm={() => selected && deletePlaylist.mutate(selected.id)}
+/>
 {#if selected}<PlaylistBulkDialog bind:open={bulkOpen} playlist={selected} />{/if}
 {#if selectedId}
   <TracksAddDialog bind:open={addOpen} trackIds={chosenShown} source={selectedId} onDone={() => (chosen = new Set())} />
