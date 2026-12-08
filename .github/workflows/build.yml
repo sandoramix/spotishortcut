@@ -1,8 +1,9 @@
 name: Build
 
-# Single-file executables for Windows and Linux and a zipped .app for macOS
-# (Apple Silicon, unsigned), from `python run.py --build`,
-# published on a GitHub release when a "v*" tag is pushed. Can also be run by
+# Single-file executables for Windows and Linux, from `python run.py --build`,
+# published on a GitHub release when a "v*" tag is pushed. macOS builds are
+# paused (to re-enable: a macos-latest matrix entry, and SpotiShortcut.app.zip
+# in the release files and checksums). Can also be run by
 # hand from the Actions tab (then the files are only workflow artifacts).
 on:
   push:
@@ -25,9 +26,6 @@ jobs:
             name: linux
             # pynput connects to an X display on import: give it a virtual one
             build: xvfb-run -a python3 run.py --build
-          - os: macos-latest
-            name: macos
-            build: python run.py --build
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -81,22 +79,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      # SpotiShortcut.exe (Windows), SpotiShortcut (Linux) and
-      # SpotiShortcut.app.zip (macOS), plus the checksums the in-app updater
-      # verifies downloads against.
+      # SpotiShortcut.exe (Windows) and SpotiShortcut (Linux), plus the
+      # checksums the in-app updater verifies downloads against.
       - name: Collect files and checksums
         run: |
           mv artifacts/SpotiShortcut-windows/SpotiShortcut.exe .
           mv artifacts/SpotiShortcut-linux/SpotiShortcut .
-          mv artifacts/SpotiShortcut-macos/SpotiShortcut.app.zip .
           chmod +x SpotiShortcut
-          sha256sum SpotiShortcut.exe SpotiShortcut SpotiShortcut.app.zip > SHA256SUMS.txt
+          sha256sum SpotiShortcut.exe SpotiShortcut > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             SpotiShortcut.exe
             SpotiShortcut
-            SpotiShortcut.app.zip
             SHA256SUMS.txt
           generate_release_notes: true

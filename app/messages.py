@@ -96,6 +96,8 @@ class Code(str, Enum):
     HOTKEYS_NOT_RUNNING = "hotkeys_not_running"
     UNKNOWN_TRACK = "unknown_track"
     UNEXPECTED_ERROR = "unexpected_error"
+    OFFLINE = "offline"
+    BACK_ONLINE = "back_online"
     TRAY_UNAVAILABLE = "tray_unavailable"
     MAC_ACCESSIBILITY = "mac_accessibility"
     PLAYLIST_SORTED = "playlist_sorted"
@@ -181,6 +183,8 @@ ENGLISH: dict[Code, str] = {
     Code.HOTKEYS_NOT_RUNNING: "Hotkeys are not running yet",
     Code.UNKNOWN_TRACK: "Unknown song",
     Code.UNEXPECTED_ERROR: "Something went wrong: {error}",
+    Code.OFFLINE: "Can't reach Spotify. Check your internet connection",
+    Code.BACK_ONLINE: "Connected to Spotify again",
     Code.STILL_RUNNING: "SpotiShortcut is still running in the tray, so your hotkeys keep working. Right-click the tray icon to quit.",
     Code.TRAY_UNAVAILABLE: "Tray icon unavailable ({error}); closing the window will quit",
     Code.PLAYLIST_SORTED: "Sorted \"{playlist}\" on Spotify ({moves} moves)",

@@ -130,6 +130,8 @@ export type Code =
   | "hotkeys_not_running"
   | "unknown_track"
   | "unexpected_error"
+  | "offline"
+  | "back_online"
   | "tray_unavailable"
   | "mac_accessibility"
   | "playlist_sorted"

@@ -117,16 +117,16 @@
       </div>
 
       {#if showVolume || showOpacity}
-        <!-- same row layout for both: 24 px icon slot, slider, value -->
-        <div class="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
+        <!-- one row: both sliders side by side, so the player keeps its height -->
+        <div class="mt-1 flex h-6 items-center gap-3 text-[10px] text-muted-foreground">
           {#if showVolume}
-            <div class="flex h-6 items-center gap-1.5">
+            <div class="flex min-w-0 flex-1 items-center gap-1.5">
               <VolumeControl volume={d.volume ?? null} onChange={np.setVolume} compact class="flex-1" />
               <span class="w-7 text-right tabular-nums">{d.volume ?? "–"}{d.volume != null ? "%" : ""}</span>
             </div>
           {/if}
           {#if showOpacity}
-            <div class="flex h-6 items-center gap-1.5">
+            <div class="flex min-w-0 flex-1 items-center gap-1.5">
               <span class="grid size-6 shrink-0 place-items-center"><BlendIcon class="size-3" /></span>
               <Slider value={opacity} max={1} step={0.05} wheel label={t("mini_opacity")} class="min-w-0 flex-1"
                 onInput={(v) => setOpacity(Math.max(minOpacity, v))} onCommit={(v) => setOpacity(Math.max(minOpacity, v))} />

@@ -74,6 +74,8 @@ export const codeMessages = {
   msg_hotkeys_not_running: "Hotkeys are not running yet",
   msg_unknown_track: "Unknown song",
   msg_unexpected_error: "Something went wrong: {error}",
+  msg_offline: "Can't reach Spotify. Check your internet connection",
+  msg_back_online: "Connected to Spotify again",
   msg_tray_unavailable: "Tray icon unavailable ({error}); closing the window will quit",
   msg_mac_accessibility: "Hotkeys need permission: allow SpotiShortcut in System Settings > Privacy & Security > Accessibility, then restart it",
   msg_playlist_sorted: "Sorted \"{playlist}\" on Spotify ({moves} moves)",

@@ -9,7 +9,8 @@ export const queryClient = new QueryClient({
     queries: { retry: 1, staleTime: 1000 },
   },
   // Every failed action (toggle, save, ...) surfaces as a toast; components don't repeat it.
-  mutationCache: new MutationCache({ onError: (err) => toast.error(errorText(err)) }),
+  // The same text replaces its toast (e.g. "can't reach Spotify" while scrolling the volume).
+  mutationCache: new MutationCache({ onError: (err) => { const text = errorText(err); toast.error(text, { id: text }); } }),
 });
 
 export const keys = {

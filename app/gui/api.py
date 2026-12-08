@@ -18,6 +18,8 @@ import threading
 import time
 import html
 import webbrowser
+
+import requests
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -693,8 +695,13 @@ class Bridge:
     `call(method, args)` and always gets `{ok: true, value}` or
     `{ok: false, error: Message}`, so errors stay translatable."""
 
+    # Safe to send twice: retried once when Spotify drops an idle connection.
+    RETRY_ON_DROP = frozenset({"now_playing", "set_volume", "seek", "state", "events", "library_tracks",
+                               "playlists", "library_info", "liked_preview", "playlist_details"})
+
     def __init__(self, api: Api) -> None:
         self._api = api
+        self._offline = False  # the last call failed for lack of a connection
         self._methods: dict[str, tuple[Callable, TypeAdapter]] = {}
         for name, fn in api_methods().items():
             self._methods[name] = (
@@ -708,8 +715,22 @@ class Bridge:
             return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=f"no method {method}"))}
         fn, result = entry
         try:
-            value = fn(*(args or []))
+            try:
+                value = fn(*(args or []))
+            except requests.exceptions.ConnectionError:
+                if method not in self.RETRY_ON_DROP:
+                    raise
+                value = fn(*(args or []))  # a stale pooled connection: one more try
+            if self._offline:
+                self._offline = False
+                activity.log(Code.BACK_ONLINE, "info")
             return {"ok": True, "value": result.dump_python(value, mode="json")}
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+            # Network down or Spotify unreachable: one warning, not one per poll.
+            if not self._offline:
+                self._offline = True
+                activity.log(Code.OFFLINE, "warning")
+            return {"ok": False, "error": _dump(message(Code.OFFLINE))}
         except AppError as e:
             return {"ok": False, "error": _dump(e.message)}
         except ValidationError as e:

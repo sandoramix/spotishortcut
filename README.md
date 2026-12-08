@@ -23,7 +23,7 @@ Website: **https://sandoramix.github.io/spotishortcut/**
 
 ## Download
 
-Grab the single-file executable for Windows or Linux, or `SpotiShortcut.app.zip` for macOS, from the
+Grab the single-file executable for Windows or Linux from the
 [latest release](https://github.com/sandoramix/spotishortcut/releases/latest). No install: run it and
 the app walks you through connecting your Spotify account (you create a free Spotify app and paste its
 Client ID; the steps are shown in the window).
@@ -31,8 +31,9 @@ Client ID; the steps are shown in the window).
 **Linux:** needs GTK/WebKit from your distro (e.g. `sudo apt install gir1.2-webkit2-4.1`) and, for the
 tray icon, a desktop with tray support (without it, closing the window quits).
 
-**macOS** (Apple Silicon): the app is not signed by Apple, so the first start is blocked. Unzip it, open
-it once, then allow it in *System Settings > Privacy & Security* ("Open Anyway"), or run
+**macOS** (Apple Silicon): no ready-made download for now; build it with `python run.py --build`
+(see below), which makes `build/dist/SpotiShortcut.app.zip`. The app is not signed by Apple, so the first
+start is blocked: unzip it, open it once, then allow it in *System Settings > Privacy & Security* ("Open Anyway"), or run
 `xattr -dr com.apple.quarantine SpotiShortcut.app`. Hotkeys also need *Privacy & Security >
 Accessibility*; macOS may ask for that again after an update, because unsigned builds look new to it.
 
@@ -94,7 +95,7 @@ first run.
 
 ### Releases
 
-GitHub Actions (`.github/workflows/build.yml`) builds the Windows, Linux and macOS files when a version
+GitHub Actions (`.github/workflows/build.yml`) builds the Windows and Linux files when a version
 tag is pushed, and **publishes a release** with them attached (it can also be started by hand from
 the Actions tab):
 
