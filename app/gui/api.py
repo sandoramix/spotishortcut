@@ -38,7 +38,7 @@ from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, No
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
                             ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult,
                             HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded,
-                            PlaylistDetails)
+                            PlaylistDetails, NotificationLevel)
 from app import history
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
@@ -122,6 +122,8 @@ class Api:
             opacity=app.opacity(),
             custom_titlebar=app.custom_titlebar(),
             backdrop=app.backdrop(),
+            notifications=app.notifications(),
+            ask_desktop_shortcut=app.ask_desktop_shortcut() if app.db else False,
             update_ready=app.update_ready,
         )
 
@@ -157,6 +159,14 @@ class Api:
     def set_on_top(self, enabled: bool) -> None:
         """Keep the mini player above other windows."""
         self._app.set_on_top(enabled)
+
+    def set_desktop_shortcut(self, enabled: bool) -> None:
+        """Add or remove the Desktop icon (also answers the first-start question)."""
+        self._app.set_desktop_shortcut(enabled)
+
+    def set_notifications(self, level: NotificationLevel) -> None:
+        """Which activity pops up: all, problems (warnings/errors) or off."""
+        self._app.set_notifications(level)
 
     def set_close_to_tray(self, enabled: bool) -> None:
         self._app.set_close_to_tray(enabled)
@@ -341,6 +351,18 @@ class Api:
             raise AppError(Code.SPOTIFY_REFUSED, error=str(e.msg))
         return len(ids)
 
+    def source_play(self, source: str, shuffle: bool) -> None:
+        """Play a whole playlist / Liked Songs ("liked") from the top, or shuffled."""
+        sp = self._spotify()
+        context = f"spotify:user:{sp.user_id}:collection" if source == LIKED else f"spotify:playlist:{source}"
+        try:
+            sp.api.play_in_context(context)
+            sp.session.shuffle(shuffle)  # after starting: there is an active device now
+        except SpotifyException as e:
+            if e.http_status == 404:
+                raise AppError(Code.NO_PLAYBACK)
+            raise AppError(Code.SPOTIFY_REFUSED, error=str(e.msg))
+
     def track_play(self, source: str, track_id: str, queue: list[str]) -> None:
         """Play a song of a playlist / Liked Songs ("liked"), the rest of it
         following. With `queue` (the songs shown, from this one on), those
@@ -491,6 +513,7 @@ class Api:
             version=__version__,
             auto_update=app.auto_update(),
             can_self_update=updater.can_install(),
+            desktop_shortcut=app.desktop_shortcut(),
             autostart=app.autostart(),
             data_location=app.data_location(),
             data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in ("user", "app")],

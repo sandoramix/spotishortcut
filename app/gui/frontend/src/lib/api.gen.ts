@@ -46,6 +46,8 @@ export interface AppState {
   custom_titlebar: boolean;
   update_ready: string | null;
   backdrop: boolean;
+  notifications: "all" | "problems" | "off";
+  ask_desktop_shortcut: boolean;
 }
 
 export interface Artist {
@@ -259,6 +261,7 @@ export interface Settings {
   version: string;
   auto_update: boolean;
   can_self_update: boolean;
+  desktop_shortcut: boolean | null;
   autostart: boolean | null;
   data_location: Location | null;
   data_locations: SetupLocation[];
@@ -322,6 +325,10 @@ export const api = {
   set_view_mode: (mode: ViewMode) => call<void>("set_view_mode", [mode]),
   /** Keep the mini player above other windows. */
   set_on_top: (enabled: boolean) => call<void>("set_on_top", [enabled]),
+  /** Add or remove the Desktop icon (also answers the first-start question). */
+  set_desktop_shortcut: (enabled: boolean) => call<void>("set_desktop_shortcut", [enabled]),
+  /** Which activity pops up: all, problems (warnings/errors) or off. */
+  set_notifications: (level: "all" | "problems" | "off") => call<void>("set_notifications", [level]),
   set_close_to_tray: (enabled: boolean) => call<void>("set_close_to_tray", [enabled]),
   /** Mini player opacity, 0.2 .. 1. */
   set_opacity: (value: number) => call<void>("set_opacity", [value]),
@@ -349,6 +356,8 @@ export const api = {
   library_tracks: (source: string) => call<LibraryTrack[]>("library_tracks", [source]),
   /** Play these songs (at most PLAY_LIMIT) on the active device. */
   tracks_play: (track_ids: string[]) => call<number>("tracks_play", [track_ids]),
+  /** Play a whole playlist / Liked Songs ("liked") from the top, or shuffled. */
+  source_play: (source: string, shuffle: boolean) => call<void>("source_play", [source, shuffle]),
   /** Play a song of a playlist / Liked Songs ("liked"), the rest of it following. With `queue` (the songs shown, from this one on), those are played instead (at most PLAY_LIMIT). */
   track_play: (source: string, track_id: string, queue: string[]) => call<void>("track_play", [source, track_id, queue]),
   /** Add songs to a playlist or Liked Songs ("liked"); with a name, to a new playlist instead. */

@@ -11,6 +11,7 @@
   import Volume2Icon from "@lucide/svelte/icons/volume-2";
   import VolumeControl from "$lib/components/VolumeControl.svelte";
   import SeekBar from "$lib/components/SeekBar.svelte";
+  import Slider from "$lib/components/Slider.svelte";
   import CompactMenu from "$lib/components/CompactMenu.svelte";
   import SearchIcon from "@lucide/svelte/icons/search";
   import Cover from "$lib/components/Cover.svelte";
@@ -33,6 +34,7 @@
   let filter = $state("");
   let showOpacity = $state(false);
   let showVolume = $state(false);
+  const minOpacity = $derived(info.backdrop ? 0 : 0.2);
 
   // Playlists show when the window is tall enough; the button grows/shrinks it.
   const PLAYLISTS_HEIGHT = 240;
@@ -114,19 +116,24 @@
         </div>
       </div>
 
-      {#if showVolume}
-        <div class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-          <VolumeControl volume={d.volume ?? null} onChange={np.setVolume} compact class="flex-1" />
-          <span class="w-8 text-right tabular-nums">{d.volume ?? "–"}{d.volume !== null && d.volume !== undefined ? "%" : ""}</span>
+      {#if showVolume || showOpacity}
+        <!-- same row layout for both: 24 px icon slot, slider, value -->
+        <div class="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
+          {#if showVolume}
+            <div class="flex h-6 items-center gap-1.5">
+              <VolumeControl volume={d.volume ?? null} onChange={np.setVolume} compact class="flex-1" />
+              <span class="w-7 text-right tabular-nums">{d.volume ?? "–"}{d.volume != null ? "%" : ""}</span>
+            </div>
+          {/if}
+          {#if showOpacity}
+            <div class="flex h-6 items-center gap-1.5">
+              <span class="grid size-6 shrink-0 place-items-center"><BlendIcon class="size-3" /></span>
+              <Slider value={opacity} max={1} step={0.05} wheel label={t("mini_opacity")} class="min-w-0 flex-1"
+                onInput={(v) => setOpacity(Math.max(minOpacity, v))} onCommit={(v) => setOpacity(Math.max(minOpacity, v))} />
+              <span class="w-7 text-right tabular-nums">{Math.round(opacity * 100)}%</span>
+            </div>
+          {/if}
         </div>
-      {/if}
-      {#if showOpacity}
-        <label class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-          <BlendIcon class="size-3.5" />
-          <input type="range" min={info.backdrop ? 0 : 0.2} max="1" step="0.05" value={opacity} class="flex-1 accent-primary"
-            oninput={(e) => setOpacity(Number(e.currentTarget.value))} aria-label={t("mini_opacity")} />
-          <span class="w-8 text-right tabular-nums">{Math.round(opacity * 100)}%</span>
-        </label>
       {/if}
     </section>
 
@@ -137,7 +144,7 @@
           <input bind:value={filter} type="search" placeholder={t("playlists_filter")}
             class="h-7 w-full rounded-md border bg-input/30 pr-2 pl-7 text-xs outline-none placeholder:text-muted-foreground focus:border-ring" />
         </div>
-        <div class="-mr-2 min-h-0 flex-1 overflow-y-auto pr-1">
+        <div class="-mr-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
           <PlaylistToggles playlists={d.playlists} {filter} pending={np.pendingPlaylist} onToggle={np.setInPlaylist} dense />
         </div>
       </section>

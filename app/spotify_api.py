@@ -94,9 +94,10 @@ class SpotifyApi:
         page = self.session._get("me/player/recently-played", limit=50)
         return [(i["played_at"], i["track"]) for i in page.get("items") or [] if i.get("played_at") and i.get("track")]
 
-    def play_in_context(self, context_uri: str, track_id: str) -> None:
-        """Play a playlist / Liked Songs starting at one of its songs."""
-        self.session.start_playback(context_uri=context_uri, offset={"uri": track_uri(track_id)})
+    def play_in_context(self, context_uri: str, track_id: Optional[str] = None) -> None:
+        """Play a playlist / Liked Songs, from the top or from one of its songs."""
+        offset = {"uri": track_uri(track_id)} if track_id else None
+        self.session.start_playback(context_uri=context_uri, offset=offset)
 
     def play_tracks(self, track_ids: list[str]) -> None:
         """Replace the queue with these songs and play them (active device)."""

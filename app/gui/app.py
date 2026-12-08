@@ -10,7 +10,7 @@ from typing import Optional
 
 import webview
 
-from app import autostart, credentials, quit_keys, updater
+from app import autostart, credentials, installer, quit_keys, updater
 from app.custom_spotify import CustomSpotify
 from app.db import Database
 from app.events import log
@@ -36,6 +36,9 @@ MIN_SIZE = (300, 180)
 VIEW_MODE = "view_mode"
 ON_TOP = "compact_on_top"
 CLOSE_TO_TRAY = "close_to_tray"
+NOTIFICATIONS = "notifications"
+DESKTOP_ASKED = "desktop_shortcut_asked"
+NOTIFICATION_LEVELS = ("all", "problems", "off")
 CLOSE_HINT_SHOWN = "close_hint_shown"
 AUTO_UPDATE = "auto_update"
 UPDATE_INTERVAL = 6 * 3600  # seconds between background update checks
@@ -73,7 +76,9 @@ class GuiApp:
             # Own taskbar identity: show our icon, not python.exe's.
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
-        autostart.refresh()  # keep the login entry pointing at this copy
+        # Keep the login entry and the shortcuts pointing at this copy.
+        autostart.refresh()
+        threading.Thread(target=installer.refresh_shortcuts, name="shortcuts", daemon=True).start()
         mode = self.view_mode() if self.status != "setup" else "full"
         width, height = self._size(mode)
         self.window = webview.create_window(
@@ -251,6 +256,26 @@ class GuiApp:
 
     def close_to_tray(self) -> bool:
         return self._setting(CLOSE_TO_TRAY) == "1"  # default: the X button quits
+
+    def desktop_shortcut(self) -> Optional[bool]:
+        """Is there a Desktop icon? None: not offered here (source run, not Windows)."""
+        return installer.desktop_shortcut() if installer.supported() else None
+
+    def set_desktop_shortcut(self, enabled: bool) -> None:
+        installer.set_desktop_shortcut(enabled)
+        self._set_setting(DESKTOP_ASKED, "1")
+
+    def ask_desktop_shortcut(self) -> bool:
+        """First start of a Windows release without a Desktop icon: ask once."""
+        return (installer.supported() and self._setting(DESKTOP_ASKED) is None
+                and not installer.desktop_shortcut())
+
+    def notifications(self) -> str:
+        value = self._setting(NOTIFICATIONS)
+        return value if value in NOTIFICATION_LEVELS else "problems"  # default: warnings and errors only
+
+    def set_notifications(self, level: str) -> None:
+        self._set_setting(NOTIFICATIONS, level)
 
     def set_close_to_tray(self, enabled: bool) -> None:
         self._set_setting(CLOSE_TO_TRAY, "1" if enabled else "0")

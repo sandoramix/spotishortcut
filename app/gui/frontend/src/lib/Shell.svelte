@@ -3,6 +3,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
   import ActivityWatcher from "$lib/components/ActivityWatcher.svelte";
+  import DesktopShortcutPrompt from "$lib/components/DesktopShortcutPrompt.svelte";
   import AppSidebar from "$lib/components/AppSidebar.svelte";
   import ShortcutEditor from "$lib/components/ShortcutEditor.svelte";
   import ResizeHandles from "$lib/components/ResizeHandles.svelte";
@@ -28,6 +29,7 @@
 </script>
 
 <ActivityWatcher />
+<DesktopShortcutPrompt />
 
 <div class="flex h-full flex-col">
 {#if state.data?.custom_titlebar}

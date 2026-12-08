@@ -21,6 +21,7 @@ RepeatState = Literal["off", "context", "track"]
 PlaybackCommand = Literal["play_pause", "next", "previous", "shuffle", "repeat"]
 Location = Literal["user", "app"]
 ViewMode = Literal["full", "compact"]
+NotificationLevel = Literal["all", "problems", "off"]
 ResizeEdge = Literal["left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"]
 
 
@@ -39,6 +40,8 @@ class AppState(BaseModel):
     custom_titlebar: bool  # the UI draws the title bar (system one hidden)
     update_ready: Optional[str]  # a downloaded update (version) waits for a restart
     backdrop: bool  # the window is see-through: opacity fades only the UI background
+    notifications: NotificationLevel  # which activity entries pop up as toasts
+    ask_desktop_shortcut: bool  # first start: offer a Desktop icon
 
 
 class SetupLocation(BaseModel):
@@ -118,6 +121,7 @@ class Settings(BaseModel):
     version: str  # "dev" when running from source
     auto_update: bool  # check (and download) updates in the background
     can_self_update: bool  # a release build in a writable folder
+    desktop_shortcut: Optional[bool]  # Desktop icon present; None: not offered here
     autostart: Optional[bool]  # starts at login, minimized; None: not supported here
     data_location: Optional[Location]  # which standard folder holds the data (None: another one)
     data_locations: list[SetupLocation]  # the standard folders, for "move to"

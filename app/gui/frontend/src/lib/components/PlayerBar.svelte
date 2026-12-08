@@ -88,7 +88,7 @@
         <SearchIcon class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input bind:value={filter} type="search" placeholder={t("playlists_filter")} class="h-8 pl-8 text-sm" />
       </div>
-      <div class="min-h-0 overflow-y-auto">
+      <div class="min-h-0 overflow-x-hidden overflow-y-auto">
         <PlaylistToggles playlists={d.playlists} {filter} pending={np.pendingPlaylist} onToggle={np.setInPlaylist} dense />
       </div>
     </div>

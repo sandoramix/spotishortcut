@@ -1,0 +1,269 @@
+"""Run the released app from one fixed place (Windows and Linux).
+
+A downloaded SpotiShortcut(.exe), started from anywhere else (Downloads, the
+Desktop, ...), moves itself into the data folder (%APPDATA%\\SpotiShortcut,
+~/.config/spotishortcut) and adds a Start Menu / app menu entry for that
+copy. Updates then only touch files in that folder (SpotiShortcut.new /
+.old), so nothing appears or moves around on the Desktop.
+
+Steps: copy the binary there; move the data of a portable setup (database
+and config.yaml next to the downloaded binary) along; add the menu entry (a
+Desktop icon only if the user says so: asked once, then in Settings); start
+the installed copy with --installed-from; that copy deletes the original
+once it has exited (only if it is byte-for-byte the installed file).
+
+A file named "portable" next to the binary keeps it where it is.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+from app.paths import APP_NAME, ASSETS_DIR, CONFIG_NAME, DB_NAME, FROZEN, user_dir
+from app.version import __version__
+
+WINDOWS = sys.platform == "win32"
+LINUX = sys.platform.startswith("linux")
+EXE_NAME = f"{APP_NAME}.exe" if WINDOWS else APP_NAME
+PORTABLE_MARKER = "portable"
+INSTALLED_FROM = "--installed-from"
+DATA_FILES = (DB_NAME, DB_NAME + "-wal", DB_NAME + "-shm", CONFIG_NAME)
+LEFTOVERS = (".old", ".new", ".new.version", ".part")  # updater files next to a binary
+DESKTOP_ENTRY = f"{APP_NAME.lower()}.desktop"
+
+
+def install_dir() -> Path:
+    return user_dir()
+
+
+def installed_exe() -> Path:
+    return install_dir() / EXE_NAME
+
+
+def current_exe() -> Path:
+    return Path(sys.executable).resolve()
+
+
+def supported() -> bool:
+    """A release build on a system we install on."""
+    return FROZEN and (WINDOWS or LINUX) and __version__ != "dev"
+
+
+def should_install() -> bool:
+    """A release build started outside the install folder."""
+    if not supported():
+        return False
+    exe = current_exe()
+    if (exe.parent / PORTABLE_MARKER).exists():
+        return False
+    return exe.parent.resolve() != install_dir().resolve()
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy_exe(source: Path, target: Path) -> None:
+    if target.is_file() and _sha256(target) == _sha256(source):
+        return
+    part = target.with_name(target.name + ".part")
+    shutil.copy2(source, part)
+    if not WINDOWS:
+        part.chmod(0o755)
+    if target.exists():
+        # A running installed copy can't be overwritten on Windows, but can be renamed.
+        old = target.with_name(target.name + ".old")
+        old.unlink(missing_ok=True)
+        os.replace(target, old)
+    os.replace(part, target)
+
+
+def _move_data(source_dir: Path, target_dir: Path) -> None:
+    """A portable setup's data goes along. If the install folder already has
+    a database, it is kept as spotishortcut.db.replaced-<time> (never deleted)."""
+    if not (source_dir / DB_NAME).is_file():
+        return
+    stamp = int(time.time())
+    for name in DATA_FILES:
+        src, dst = source_dir / name, target_dir / name
+        if not src.is_file():
+            continue
+        if dst.exists():
+            os.replace(dst, dst.with_name(f"{name}.replaced-{stamp}"))
+        shutil.move(str(src), str(dst))
+
+
+# ── shortcuts ───────────────────────────────────────────────────────────────
+
+def _run(cmd: list[str]) -> Optional[str]:
+    try:
+        done = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _windows_folder(csidl: int) -> Optional[Path]:
+    """Desktop (0x10) / Start Menu Programs (0x02), also when redirected (OneDrive)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) != 0:
+        return None
+    return Path(buffer.value)
+
+
+def _linux_desktop_dir() -> Optional[Path]:
+    """The user's Desktop folder (localized names included), if there is one."""
+    found = _run(["xdg-user-dir", "DESKTOP"])
+    path = Path(found) if found else Path.home() / "Desktop"
+    return path if path.is_dir() and path != Path.home() else None
+
+
+def shortcut_path(where: str) -> Optional[Path]:
+    """where: "desktop" or "menu" (Start Menu / applications menu)."""
+    if WINDOWS:
+        folder = _windows_folder({"desktop": 0x10, "menu": 0x02}[where])
+        return folder / f"{APP_NAME}.lnk" if folder else None
+    if where == "desktop":
+        folder = _linux_desktop_dir()
+        return folder / DESKTOP_ENTRY if folder else None
+    data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(data) / "applications" / DESKTOP_ENTRY
+
+
+def _linux_icon(target: Path) -> Path:
+    """The app icon as a file next to the binary (the bundled one is temporary)."""
+    icon = target.parent / "icon.png"
+    try:
+        shutil.copyfile(ASSETS_DIR / "icon.png", icon)
+    except OSError:
+        pass
+    return icon
+
+
+def create_shortcut(target: Path, where: str) -> None:
+    """A shortcut to `target` on the Desktop or in the menu (replaced if present)."""
+    path = shortcut_path(where)
+    if path is None:
+        return
+    if WINDOWS:
+        _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+              f"$s = New-Object -ComObject WScript.Shell; $l = $s.CreateShortcut({_quote(str(path))}); "
+              f"$l.TargetPath = {_quote(str(target))}; $l.WorkingDirectory = {_quote(str(target.parent))}; "
+              f"$l.IconLocation = {_quote(str(target) + ',0')}; $l.Description = {_quote(APP_NAME)}; $l.Save()"])
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={APP_NAME}\n"
+        "Comment=Global hotkeys for Spotify\n"
+        f'Exec="{target}"\n'
+        f"Icon={_linux_icon(target)}\n"
+        "Terminal=false\n"
+        "Categories=AudioVideo;Audio;Utility;\n"
+    )
+    path.chmod(0o755)
+    if where == "desktop":  # GNOME: launchable without the "untrusted" prompt
+        _run(["gio", "set", str(path), "metadata::trusted", "true"])
+
+
+def desktop_shortcut() -> bool:
+    path = shortcut_path("desktop")
+    return bool(path and path.is_file())
+
+
+def set_desktop_shortcut(enabled: bool) -> None:
+    path = shortcut_path("desktop")
+    if path is None:
+        return
+    if enabled:
+        create_shortcut(current_exe(), "desktop")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def refresh_shortcuts() -> None:
+    """Point existing shortcuts at this copy (it may have moved)."""
+    if not supported():
+        return
+    for where in ("menu", "desktop"):
+        path = shortcut_path(where)
+        if path and path.is_file():
+            create_shortcut(current_exe(), where)
+
+
+# ── install ─────────────────────────────────────────────────────────────────
+
+def install_and_launch(args: list[str]) -> bool:
+    """Install this binary and start the installed copy. False if that failed
+    (then this copy just keeps running where it is)."""
+    source, target = current_exe(), installed_exe()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _copy_exe(source, target)
+        _move_data(source.parent, target.parent)
+        create_shortcut(target, "menu")  # the Desktop icon is asked about in the app
+        env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+        if WINDOWS:
+            flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            subprocess.Popen([str(target), *args, INSTALLED_FROM, str(source)], env=env, close_fds=True,
+                             creationflags=flags)
+        else:
+            subprocess.Popen([str(target), *args, INSTALLED_FROM, str(source)], env=env, close_fds=True,
+                             start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
+def take_installed_from(argv: list[str]) -> tuple[list[str], Optional[Path]]:
+    """Split our --installed-from <path> off the command line."""
+    if INSTALLED_FROM in argv:
+        i = argv.index(INSTALLED_FROM)
+        if i + 1 < len(argv):
+            return argv[:i] + argv[i + 2:], Path(argv[i + 1])
+        return argv[:i], None
+    return argv, None
+
+
+def remove_original(original: Path) -> None:
+    """In the background: delete the downloaded binary we were installed from
+    (and updater leftovers next to it) once its process has exited."""
+    def work() -> None:
+        try:
+            mine = _sha256(current_exe())
+        except OSError:
+            return
+        for _ in range(30):  # the launcher is still exiting: retry for ~15 s
+            try:
+                if original.is_file() and original.resolve() != current_exe() and _sha256(original) == mine:
+                    original.unlink()
+                break
+            except PermissionError:
+                time.sleep(0.5)
+            except OSError:
+                break
+        for suffix in LEFTOVERS:
+            try:
+                original.with_name(original.name + suffix).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    threading.Thread(target=work, name="installer-cleanup", daemon=True).start()

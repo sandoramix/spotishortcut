@@ -5,7 +5,7 @@
   import * as Tooltip from "$lib/components/ui/tooltip";
   import { queryClient } from "$lib/queries";
 
-  // The mini player is narrow: toasts get a tighter margin and leave sooner.
+  // The mini player is narrow: toasts get a tighter margin.
   let width = $state(window.innerWidth);
   const narrow = $derived(width < 480);
 </script>
@@ -18,4 +18,4 @@
   </Tooltip.Provider>
 </QueryClientProvider>
 
-<Toaster position="bottom-right" richColors closeButton offset={narrow ? 8 : 24} duration={narrow ? 2500 : 4000} />
+<Toaster position="bottom-right" closeButton gap={6} visibleToasts={3} offset={narrow ? 8 : { bottom: 84, right: 16 }} duration={2500} />

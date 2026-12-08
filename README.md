@@ -13,6 +13,7 @@
 - Optional start at login (Settings), straight to the tray
 - Listening history: import your Spotify data export and keep recording recent plays, then sort and filter any playlist or Liked Songs by last played, added date or play count, and play, move, remove or unlike the songs you pick (e.g. everything not played in a year)
 - Updates itself from GitHub releases: downloads in the background, installs when you restart
+- Installs itself in its data folder on first start (Windows and Linux), with a Start Menu / app menu entry and an optional Desktop icon; a `portable` file next to the binary keeps it where it is
 
 ---
 

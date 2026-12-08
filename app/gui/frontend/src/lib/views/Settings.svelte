@@ -66,6 +66,13 @@
     onSuccess: () => { importHistory.reset(); client.invalidateQueries({ queryKey: keys.playlists }); },
   }));
 
+  // Which backend activity pops up as toasts.
+  const appState = createQuery(() => queries.state());
+  const setNotifications = createMutation(() => ({
+    mutationFn: api.set_notifications,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.state }),
+  }));
+
   // Updates: background check toggle, a manual check, install when downloaded.
   const autoUpdate = createMutation(() => ({
     mutationFn: api.set_auto_update,
@@ -79,6 +86,11 @@
 
   const autostart = createMutation(() => ({
     mutationFn: api.set_autostart,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
+  }));
+
+  const desktopShortcut = createMutation(() => ({
+    mutationFn: api.set_desktop_shortcut,
     onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
   }));
 
@@ -103,7 +115,24 @@
       <Card.Title>{t("language_label")}</Card.Title>
       <Card.Description>{t("language_description")}</Card.Description>
     </Card.Header>
-    <Card.Content><LanguagePicker saved={settings.data?.language ?? null} /></Card.Content>
+    <Card.Content class="space-y-4">
+      <LanguagePicker saved={settings.data?.language ?? null} />
+      <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span>
+          <span class="block font-medium">{t("notifications_label")}</span>
+          <span class="block text-xs text-muted-foreground">{t("notifications_hint")}</span>
+        </span>
+        <div class="inline-flex rounded-lg border bg-muted/40 p-0.5">
+          {#each ["all", "problems", "off"] as const as level (level)}
+            <button type="button" onclick={() => setNotifications.mutate(level)}
+              class={cn("rounded-md px-3 py-1 text-sm transition-colors",
+                appState.data?.notifications === level ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+              {t(`notifications_${level}`)}
+            </button>
+          {/each}
+        </div>
+      </div>
+    </Card.Content>
   </Card.Root>
 
   <Card.Root>
@@ -253,6 +282,16 @@
       <Card.Description>{tray ? t("settings_background_tray") : t("settings_background_no_tray")}</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
+      {#if settings.data && settings.data.desktop_shortcut !== null}
+        <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+          <span>
+            <span class="block font-medium">{t("settings_desktop_shortcut")}</span>
+            <span class="block text-xs text-muted-foreground">{t("settings_desktop_shortcut_hint")}</span>
+          </span>
+          <Switch checked={settings.data.desktop_shortcut} disabled={desktopShortcut.isPending}
+            onCheckedChange={(on) => desktopShortcut.mutate(on)} />
+        </label>
+      {/if}
       {#if settings.data && settings.data.autostart !== null}
         <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
           <span>

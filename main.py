@@ -43,14 +43,21 @@ def run_cli() -> None:
 
 
 def main() -> None:
-	from app import updater
+	from app import installer, updater
+	argv, installed_from = installer.take_installed_from(sys.argv[1:])
+	# Windows release started from a download: move into the data folder, add
+	# shortcuts and start that copy instead (see app/installer.py).
+	if installer.should_install() and installer.install_and_launch(argv):
+		return
+	if installed_from:
+		installer.remove_original(installed_from)
 	# An update downloaded last time: start the new version instead.
-	if updater.apply_staged(sys.argv[1:]):
+	if updater.apply_staged(argv):
 		return
 	parser = argparse.ArgumentParser(prog="SpotiShortcut")
 	parser.add_argument("--cli", action="store_true", help="run in the terminal without a window")
 	parser.add_argument("--minimized", action="store_true", help="start in the tray, without the window (used at login)")
-	args = parser.parse_args()
+	args = parser.parse_args(argv)
 	if args.cli:
 		run_cli()
 	else:

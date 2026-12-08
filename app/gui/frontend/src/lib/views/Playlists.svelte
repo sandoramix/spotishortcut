@@ -14,6 +14,7 @@
   import PlayIcon from "@lucide/svelte/icons/play";
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import PlusIcon from "@lucide/svelte/icons/plus";
+  import ShuffleIcon from "@lucide/svelte/icons/shuffle";
   import PlaylistEditDialog from "$lib/components/PlaylistEditDialog.svelte";
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import SearchIcon from "@lucide/svelte/icons/search";
@@ -75,6 +76,12 @@
     },
     onSuccess: () => setTimeout(() => client.invalidateQueries({ queryKey: keys.nowPlaying }), 400),
   }));
+  // Play the whole playlist / Liked Songs.
+  const playAll = createMutation(() => ({
+    mutationFn: (shuffle: boolean) => api.source_play(isLiked ? LIKED : selectedId!, shuffle),
+    onSuccess: () => setTimeout(() => client.invalidateQueries({ queryKey: keys.nowPlaying }), 400),
+  }));
+
   function rowDblClick(ev: MouseEvent, trackId: string) {
     if ((ev.target as HTMLElement).closest("button, input")) return;
     playOne.mutate(trackId);
@@ -168,10 +175,10 @@
   const groupLabel = (key: string) =>
     key === "" ? (groupBy === "added" ? t("library_group_no_date") : t("library_group_never")) : key;
   const SORTS: { key: SortKey; label: `library_col_${SortKey}`; class: string }[] = [
-    { key: "added", label: "library_col_added", class: "w-28" },
-    { key: "last_played", label: "library_col_last_played", class: "w-28" },
-    { key: "plays", label: "library_col_plays", class: "w-14 text-right" },
-    { key: "length", label: "library_col_length", class: "w-14 text-right" },
+    { key: "added", label: "library_col_added", class: "w-24" },
+    { key: "last_played", label: "library_col_last_played", class: "w-24" },
+    { key: "plays", label: "library_col_plays", class: "hidden w-14 text-right lg:table-cell" },
+    { key: "length", label: "library_col_length", class: "hidden w-14 text-right xl:table-cell" },
   ];
 </script>
 
@@ -282,6 +289,15 @@
             </div>
           {/if}
         </div>
+        <div class="flex items-center gap-2">
+          <Button size="icon-lg" class="rounded-full shadow-lg shadow-primary/20" disabled={playAll.isPending}
+            aria-label={t("playlists_play")} title={t("playlists_play")} onclick={() => playAll.mutate(false)}>
+            <PlayIcon class="fill-current" />
+          </Button>
+          <Button variant="ghost" size="icon" class="rounded-full text-muted-foreground hover:text-foreground"
+            disabled={playAll.isPending} aria-label={t("playlists_shuffle_play")} title={t("playlists_shuffle_play")}
+            onclick={() => playAll.mutate(true)}><ShuffleIcon /></Button>
+        </div>
         {#if selected}<PlaylistHotkeys playlistId={selected.id} />{/if}
 
         <div class="flex flex-wrap items-center gap-2">
@@ -363,8 +379,8 @@
                   <td class="truncate px-2 text-muted-foreground" title={longDate(e.last_played)}>
                     {e.last_played ? ago(e.last_played) : hasHistory ? t("library_never") : ""}
                   </td>
-                  <td class="px-2 text-right text-muted-foreground tabular-nums">{hasHistory ? e.plays : ""}</td>
-                  <td class="px-2 text-right text-muted-foreground tabular-nums">{duration(e.track.duration_ms)}</td>
+                  <td class="hidden px-2 text-right text-muted-foreground tabular-nums lg:table-cell">{hasHistory ? e.plays : ""}</td>
+                  <td class="hidden px-2 text-right text-muted-foreground tabular-nums xl:table-cell">{duration(e.track.duration_ms)}</td>
                   <td class="px-1">
                     <Button variant="ghost" size="icon-xs" aria-label={isLiked ? t("tracks_unlike") : t("tracks_remove")}
                       class="text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
