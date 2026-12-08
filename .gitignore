@@ -1,12 +1,28 @@
 __pycache__
-
-config.yaml
 .vscode
-./**/*
-python-env
+
+# environment created by run.py
+.venv
+# run.py --build output (executable in build/dist)
+/build/
+
+# user data, when the data folder is the app folder (portable mode)
+config.yaml
+config.yaml.tmp
+spotishortcut.db
+spotishortcut.db-*
+
+# files of older versions
 .env
 .cache
-start.bat
+.spotify_token
 spotify.db
+spotify.db-*
 pyenv
+start.bat
 start.sh
+
+# frontend toolchain (the built app/gui/frontend/dist IS committed)
+node_modules
+app/gui/frontend/.vite
+*.tsbuildinfo

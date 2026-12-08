@@ -1,0 +1,164 @@
+"""User-facing messages as codes + parameters, never as finished sentences.
+
+The GUI translates each code (app/gui/frontend/src/lib/i18n, key "msg_<code>");
+the English templates below are only for the terminal (--cli) and log output.
+Adding a code: add it to Code and ENGLISH, then run `python run.py --codegen`
+(codegen fails if a code has no English text).
+"""
+from __future__ import annotations
+
+from enum import Enum
+from typing import Union
+
+from pydantic import BaseModel, Field
+
+# Parameter values stay atomic: lists (e.g. artists) are joined by whoever displays them.
+Param = Union[str, int, list[str]]
+
+
+class Code(str, Enum):
+    # connection / library
+    LOGGED_IN = "logged_in"
+    CONNECT_FAILED = "connect_failed"
+    SYNC_STARTED = "sync_started"
+    SYNC_DONE = "sync_done"
+    SYNC_FAILED = "sync_failed"
+    DATABASE_RECREATED = "database_recreated"
+    # playback
+    NO_PLAYBACK = "no_playback"
+    NOTHING_PLAYING = "nothing_playing"
+    REPEAT_OFF = "repeat_off"
+    REPEAT_CONTEXT = "repeat_context"
+    REPEAT_TRACK = "repeat_track"
+    SHUFFLE_ON = "shuffle_on"
+    SHUFFLE_OFF = "shuffle_off"
+    # liked songs / playlists
+    LIKED = "liked"
+    UNLIKED = "unliked"
+    ALREADY_LIKED = "already_liked"
+    ALREADY_UNLIKED = "already_unliked"
+    ADDED_TO_PLAYLIST = "added_to_playlist"
+    REMOVED_FROM_PLAYLIST = "removed_from_playlist"
+    ALREADY_IN_PLAYLIST = "already_in_playlist"
+    NOT_IN_PLAYLIST = "not_in_playlist"
+    UNKNOWN_PLAYLIST = "unknown_playlist"
+    SPOTIFY_REFUSED = "spotify_refused"
+    SPOTIFY_NOT_FOUND = "spotify_not_found"
+    SPOTIFY_STARTING = "spotify_starting"
+    SPOTIFY_NO_DEVICE = "spotify_no_device"
+    # hotkeys / shortcuts
+    SHORTCUTS_LOADED = "shortcuts_loaded"
+    SHORTCUTS_SAVED = "shortcuts_saved"
+    HOTKEYS_PAUSED = "hotkeys_paused"
+    HOTKEYS_RESUMED = "hotkeys_resumed"
+    HOTKEYS_ARE_PAUSED = "hotkeys_are_paused"
+    ACTION_FAILED = "action_failed"
+    # shortcut validation
+    UNKNOWN_ACTION = "unknown_action"
+    MISSING_HOTKEY = "missing_hotkey"
+    MISSING_PLAYLIST = "missing_playlist"
+    DUPLICATE_HOTKEY = "duplicate_hotkey"
+    SINGLE_HOTKEY_ONLY = "single_hotkey_only"
+    CONFIG_INVALID = "config_invalid"
+    CONFIG_ENTRY_INVALID = "config_entry_invalid"
+    # setup / settings
+    INVALID_CLIENT_ID = "invalid_client_id"
+    CLIENT_ID_CHANGED = "client_id_changed"
+    SETUP_REQUIRED = "setup_required"
+    DATA_FOLDER = "data_folder"
+    DATA_MOVED = "data_moved"
+    DATA_FOLDER_IN_USE = "data_folder_in_use"
+    DATA_MOVE_BUSY = "data_move_busy"
+    # app
+    NOT_CONNECTED = "not_connected"
+    HOTKEYS_NOT_RUNNING = "hotkeys_not_running"
+    UNKNOWN_TRACK = "unknown_track"
+    UNEXPECTED_ERROR = "unexpected_error"
+    TRAY_UNAVAILABLE = "tray_unavailable"
+    STILL_RUNNING = "still_running"
+    NO_WINDOW_IN_CLI = "no_window_in_cli"
+    BYE = "bye"
+    QUIT_KEYS = "quit_keys"
+
+
+ENGLISH: dict[Code, str] = {
+    Code.LOGGED_IN: "Logged in as {user}",
+    Code.CONNECT_FAILED: "Could not connect to Spotify: {error}",
+    Code.SYNC_STARTED: "Syncing library in background...",
+    Code.SYNC_DONE: "Library synced: {updated} updated, {unchanged} unchanged, {removed} removed",
+    Code.SYNC_FAILED: "Library sync failed: {error}",
+    Code.DATABASE_RECREATED: "Data file was unreadable ({error}) and has been recreated",
+    Code.NO_PLAYBACK: "No active playback: start Spotify on a device first",
+    Code.NOTHING_PLAYING: "No song is playing",
+    Code.REPEAT_OFF: "Repeat off",
+    Code.REPEAT_CONTEXT: "Repeat on",
+    Code.REPEAT_TRACK: "Repeat this song",
+    Code.SHUFFLE_ON: "Shuffle on",
+    Code.SHUFFLE_OFF: "Shuffle off",
+    Code.LIKED: "{track} [{artists}] added to Liked Songs",
+    Code.UNLIKED: "{track} [{artists}] removed from Liked Songs",
+    Code.ALREADY_LIKED: "{track} [{artists}] is already liked",
+    Code.ALREADY_UNLIKED: "{track} [{artists}] is not liked",
+    Code.ADDED_TO_PLAYLIST: "{track} [{artists}] added to {playlist}",
+    Code.REMOVED_FROM_PLAYLIST: "{track} [{artists}] removed from {playlist}",
+    Code.ALREADY_IN_PLAYLIST: "{track} [{artists}] is already in {playlist}",
+    Code.NOT_IN_PLAYLIST: "{track} [{artists}] is not in {playlist}",
+    Code.UNKNOWN_PLAYLIST: "Unknown playlist id {playlist_id}",
+    Code.SPOTIFY_REFUSED: "Spotify refused: {error}",
+    Code.SPOTIFY_NOT_FOUND: "Spotify app not found: install it or open it yourself",
+    Code.SPOTIFY_STARTING: "Opening Spotify...",
+    Code.SPOTIFY_NO_DEVICE: "Spotify opened, but it did not show up yet: press play in Spotify",
+    Code.SHORTCUTS_LOADED: "Shortcuts loaded ({count})",
+    Code.SHORTCUTS_SAVED: "Shortcuts saved ({count})",
+    Code.HOTKEYS_PAUSED: "Hotkeys paused",
+    Code.HOTKEYS_RESUMED: "Hotkeys resumed",
+    Code.HOTKEYS_ARE_PAUSED: "Hotkeys are paused",
+    Code.ACTION_FAILED: "{action} failed: {error}",
+    Code.UNKNOWN_ACTION: "Unknown action {action}",
+    Code.MISSING_HOTKEY: "{action}: no hotkey",
+    Code.MISSING_PLAYLIST: "{action} [{hotkey}]: choose a playlist",
+    Code.DUPLICATE_HOTKEY: "{action}: hotkey {hotkey} used twice",
+    Code.SINGLE_HOTKEY_ONLY: "{action}: only one hotkey allowed",
+    Code.CONFIG_INVALID: "config.yaml could not be read (line {line}): {error}",
+    Code.CONFIG_ENTRY_INVALID: "config.yaml: shortcut #{number} needs an action and a hotkey",
+    Code.INVALID_CLIENT_ID: "A Client ID is 32 characters: digits 0-9 and letters a-f",
+    Code.CLIENT_ID_CHANGED: "Client ID changed: restart SpotiShortcut to log in again",
+    Code.SETUP_REQUIRED: "Finish setup first",
+    Code.DATA_FOLDER: "Data folder: {path}",
+    Code.DATA_MOVED: "Data moved to {path}",
+    Code.DATA_FOLDER_IN_USE: "{path} already holds SpotiShortcut data: open or remove it first",
+    Code.DATA_MOVE_BUSY: "Wait for the library sync to finish, then try again",
+    Code.NOT_CONNECTED: "Not connected to Spotify yet",
+    Code.HOTKEYS_NOT_RUNNING: "Hotkeys are not running yet",
+    Code.UNKNOWN_TRACK: "Unknown song",
+    Code.UNEXPECTED_ERROR: "Something went wrong: {error}",
+    Code.STILL_RUNNING: "SpotiShortcut is still running in the tray, so your hotkeys keep working. Right-click the tray icon to quit.",
+    Code.TRAY_UNAVAILABLE: "Tray icon unavailable ({error}); closing the window will quit",
+    Code.NO_WINDOW_IN_CLI: "No window in --cli mode",
+    Code.BYE: "Bye!",
+    Code.QUIT_KEYS: "Press Ctrl+\\ (or Ctrl+C) here to quit.",
+}
+
+
+class Message(BaseModel):
+    code: Code
+    params: dict[str, Param] = Field(default_factory=dict)
+
+    def english(self) -> str:
+        flat = {k: ", ".join(v) if isinstance(v, list) else v for k, v in self.params.items()}
+        try:
+            return ENGLISH[self.code].format(**flat)
+        except (KeyError, IndexError):
+            return f"{self.code.value} {flat}"
+
+
+def message(code: Code, **params: Param) -> Message:
+    return Message(code=code, params=params)
+
+
+class AppError(Exception):
+    """An error the user should see, as a translatable message."""
+
+    def __init__(self, code: Code, **params: Param) -> None:
+        self.message = message(code, **params)
+        super().__init__(self.message.english())

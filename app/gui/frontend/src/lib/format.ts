@@ -1,0 +1,47 @@
+// Display formatting. Data from Python stays atomic (lists, ms); text is built here.
+import type { Track } from "./api.gen";
+import { i18n, t } from "./i18n/index.svelte";
+
+export const joinArtists = (track: Pick<Track, "artists">) =>
+  new Intl.ListFormat(i18n.locale, { style: "short", type: "unit" }).format(track.artists.map((a) => a.name));
+
+export function duration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return "";
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** "<ctrl_l>+<f1>" -> ["ctrl_l", "f1"]. Same rules as app/utils.py getHotkey. */
+export function hotkeyParts(hotkey: string | null | undefined): string[] {
+  if (!hotkey) return [];
+  const trimmed = hotkey.replace(/\s/g, "");
+  const keys = [...trimmed.matchAll(/<([^>]+)>|([^+<>]+)/g)].map((m) => m[1] ?? m[2]);
+  return keys.length ? keys : [trimmed];
+}
+
+// Key caps, as printed on keyboards (not translated).
+const KEY_NAMES: Record<string, string> = {
+  ctrl: "Ctrl", ctrl_l: "Ctrl", alt: "Alt", alt_l: "Alt", alt_gr: "AltGr", shift: "Shift", shift_l: "Shift",
+  cmd: "Win", cmd_l: "Win", space: "Space", enter: "Enter", esc: "Esc", tab: "Tab", backspace: "Backspace",
+  delete: "Del", insert: "Ins", home: "Home", end: "End", page_up: "PgUp", page_down: "PgDn",
+  up: "↑", down: "↓", left: "←", right: "→", caps_lock: "Caps", print_screen: "PrtSc",
+  pause: "Pause", num_lock: "NumLock", scroll_lock: "ScrLk", menu: "Menu",
+  media_volume_up: "Vol +", media_volume_down: "Vol −",
+};
+const RIGHT_KEYS: Record<string, string> = { ctrl_r: "Ctrl", alt_r: "Alt", shift_r: "Shift", cmd_r: "Win" };
+
+export function keyLabel(key: string): string {
+  if (KEY_NAMES[key]) return KEY_NAMES[key];
+  if (RIGHT_KEYS[key]) return t("key_right", { key: RIGHT_KEYS[key] });
+  if (key === "media_play_pause") return t("key_play_pause");
+  if (key === "media_next") return t("key_next_track");
+  if (key === "media_previous") return t("key_previous_track");
+  if (key === "media_volume_mute") return t("key_mute");
+  if (key.length === 1) return key.toUpperCase();
+  const fn = /^f(\d+)$/.exec(key);
+  return fn ? `F${fn[1]}` : key.replace(/_/g, " ");
+}
+
+export const hotkeyText = (hotkey: string) => hotkeyParts(hotkey).map(keyLabel).join(" + ");
+
+export const CLIENT_ID_RE = /^[0-9a-fA-F]{32}$/;

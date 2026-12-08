@@ -1,0 +1,152 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+
+/* bits-ui marks state with data-state; shadcn components style data-checked/data-unchecked. */
+@custom-variant data-checked (&[data-state=checked]);
+@custom-variant data-unchecked (&[data-state=unchecked]);
+
+@custom-variant dark (&:is(.dark *));
+
+/* Theme: deep ink-blue surfaces, mint accent. Every color in the app comes from here. */
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.155 0.014 275);
+  --foreground: oklch(0.96 0.006 275);
+  --card: oklch(0.195 0.016 275);
+  --card-foreground: oklch(0.96 0.006 275);
+  --popover: oklch(0.215 0.018 275);
+  --popover-foreground: oklch(0.96 0.006 275);
+  --primary: oklch(0.8 0.16 160);
+  --primary-foreground: oklch(0.2 0.05 165);
+  --secondary: oklch(0.245 0.016 275);
+  --secondary-foreground: oklch(0.96 0.006 275);
+  --muted: oklch(0.24 0.016 275);
+  --muted-foreground: oklch(0.7 0.02 275);
+  --accent: oklch(0.265 0.02 275);
+  --accent-foreground: oklch(0.98 0.004 275);
+  --destructive: oklch(0.68 0.19 20);
+  --border: oklch(1 0 0 / 7%);
+  --input: oklch(1 0 0 / 11%);
+  --ring: oklch(0.8 0.16 160 / 55%);
+  --sidebar: oklch(0.13 0.013 275 / 70%);
+  --warning: oklch(0.83 0.14 80);
+  --warning-foreground: oklch(0.22 0.04 80);
+  --scrollbar: oklch(1 0 0 / 14%);
+  --scrollbar-hover: oklch(1 0 0 / 26%);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #app {
+    @apply h-full;
+  }
+  :root {
+    --bg-alpha: 1; /* mini player on a see-through window: background only */
+  }
+  body {
+    @apply text-foreground antialiased select-none;
+    background-color: color-mix(in oklch, var(--background) calc(var(--bg-alpha) * 100%), transparent);
+    font-feature-settings: "cv11", "ss01"; /* Inter: straight-sided digits, open shapes */
+    /* Faint ambient light so large surfaces don't look flat. */
+    background-image:
+      radial-gradient(60rem 40rem at -10% -20%, oklch(0.45 0.12 280 / 14%), transparent 60%),
+      radial-gradient(50rem 35rem at 110% 120%, oklch(0.6 0.13 165 / 10%), transparent 60%);
+    background-attachment: fixed;
+  }
+  input,
+  textarea,
+  .selectable {
+    @apply select-text;
+  }
+
+  /* Scrollbars: thin, rounded, only as visible as needed. WebView2 and
+     WebKitGTK use the ::-webkit-scrollbar rules (setting scrollbar-width would
+     make Chromium ignore them, hence the fallback only where unsupported). */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar) transparent;
+    }
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background: var(--scrollbar) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-hover) padding-box;
+  }
+}
+
+/* Toasts never wider than the window (the mini player is ~300 px wide), and
+   their close button sits inside the toast's top-right corner, where it can't
+   be clipped by the window edge. */
+.toaster {
+  --width: min(356px, calc(100vw - 16px)) !important;
+}
+.toaster [data-sonner-toast] [data-close-button] {
+  left: auto !important;
+  right: 6px !important;
+  top: 6px !important;
+  transform: none !important;
+  width: 20px;
+  height: 20px;
+  border: 0 !important;
+  background: transparent !important;
+  opacity: 0.7;
+}
+.toaster [data-sonner-toast] [data-close-button]:hover {
+  opacity: 1;
+}
+.toaster [data-sonner-toast] [data-content] {
+  padding-right: 18px; /* room for the close button */
+}
+
+@layer components {
+  /* A raised surface: cards, list rows, panels. */
+  .surface {
+    @apply rounded-xl border bg-card/70 shadow-[0_1px_0_0_oklch(1_0_0/4%)_inset] backdrop-blur-sm;
+  }
+}

@@ -1,0 +1,179 @@
+<script lang="ts">
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import ExternalLinkIcon from "@lucide/svelte/icons/external-link";
+  import FolderInputIcon from "@lucide/svelte/icons/folder-input";
+  import FolderOpenIcon from "@lucide/svelte/icons/folder-open";
+  import PencilIcon from "@lucide/svelte/icons/pencil";
+  import PowerIcon from "@lucide/svelte/icons/power";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import LanguagePicker from "$lib/components/LanguagePicker.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import * as Card from "$lib/components/ui/card";
+  import { Input } from "$lib/components/ui/input";
+  import { ScrollArea } from "$lib/components/ui/scroll-area";
+  import { Switch } from "$lib/components/ui/switch";
+  import { api, type Level } from "$lib/api.gen";
+  import { i18n, t, tm } from "$lib/i18n/index.svelte";
+  import { keys, queries } from "$lib/queries";
+  import { cn } from "$lib/utils";
+
+  let { tray }: { tray: boolean } = $props();
+
+  const client = useQueryClient();
+  const settings = createQuery(() => queries.settings());
+  const events = createQuery(() => queries.events()); // shared with ActivityWatcher (same cache entry)
+  const activity = $derived((events.data ?? []).toReversed());
+
+  let editing = $state(false);
+  let newClientId = $state("");
+  let quitOpen = $state(false);
+
+  const changeClientId = createMutation(() => ({
+    mutationFn: () => api.change_client_id(newClientId.trim()),
+    onSuccess: () => {
+      editing = false;
+      newClientId = "";
+      client.invalidateQueries({ queryKey: keys.settings });
+    },
+  }));
+
+  // Data folder: one click to the per-user folder (or back next to the app).
+  const moveData = createMutation(() => ({
+    mutationFn: api.move_data,
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.settings });
+      client.invalidateQueries({ queryKey: keys.state });
+    },
+  }));
+  const userFolder = $derived(settings.data?.data_locations.find((l) => l.id === "user"));
+  const appFolder = $derived(settings.data?.data_locations.find((l) => l.id === "app"));
+
+  const closeToTray = createMutation(() => ({
+    mutationFn: api.set_close_to_tray,
+    onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
+  }));
+
+  const LEVEL_CLASS: Record<Level, string> = {
+    info: "text-muted-foreground",
+    success: "text-primary",
+    warning: "text-warning",
+    error: "text-destructive",
+  };
+</script>
+
+<div class="max-w-3xl space-y-6 p-8">
+  <h1 class="text-2xl font-bold tracking-tight">{t("nav_settings")}</h1>
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>{t("language_label")}</Card.Title>
+      <Card.Description>{t("language_description")}</Card.Description>
+    </Card.Header>
+    <Card.Content><LanguagePicker saved={settings.data?.language ?? null} /></Card.Content>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header><Card.Title>{t("settings_spotify_title")}</Card.Title></Card.Header>
+    <Card.Content class="space-y-4">
+      <dl class="grid grid-cols-[8rem_1fr] items-center gap-y-2 text-sm">
+        <dt class="text-muted-foreground">{t("client_id_label")}</dt>
+        <dd><code class="selectable">{settings.data?.client_id ?? "—"}</code></dd>
+        <dt class="text-muted-foreground">{t("setup_redirect_label")}</dt>
+        <dd><code class="selectable">{settings.data?.redirect_url ?? ""}</code></dd>
+      </dl>
+      {#if editing}
+        <div class="flex gap-2">
+          <Input bind:value={newClientId} placeholder={t("settings_new_client_id")} spellcheck={false} class="font-mono" />
+          <Button disabled={changeClientId.isPending} onclick={() => changeClientId.mutate()}>{t("common_save")}</Button>
+        </div>
+        <p class="text-xs text-muted-foreground">{t("settings_client_id_restart")}</p>
+      {/if}
+    </Card.Content>
+    <Card.Footer class="gap-2">
+      <Button variant="ghost" size="sm" onclick={() => (editing = !editing)}><PencilIcon /> {t("settings_change_client_id")}</Button>
+      <Button variant="ghost" size="sm" onclick={() => api.open_dashboard()}>
+        <ExternalLinkIcon /> {t("settings_dashboard")}
+      </Button>
+    </Card.Footer>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>{t("settings_data_title")}</Card.Title>
+      <Card.Description>{t("settings_data_description")}</Card.Description>
+    </Card.Header>
+    <Card.Content class="space-y-3">
+      <code class="selectable block text-sm break-all">{settings.data?.data_dir ?? "—"}</code>
+      {#if settings.data && settings.data.data_location !== "user" && userFolder}
+        <div class="flex items-center gap-3 rounded-lg border border-primary/25 bg-primary/5 p-3">
+          <FolderInputIcon class="size-5 shrink-0 text-primary" />
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-medium">{t("settings_data_suggest_user")}</p>
+            <p class="text-xs text-muted-foreground">{t("settings_data_suggest_user_hint")}</p>
+            <code class="selectable text-xs break-all text-muted-foreground">{userFolder.path}</code>
+          </div>
+          <Button size="sm" disabled={moveData.isPending} onclick={() => moveData.mutate("user")}>
+            {t("settings_data_move_user")}
+          </Button>
+        </div>
+      {/if}
+    </Card.Content>
+    <Card.Footer class="gap-2">
+      <Button variant="ghost" size="sm" onclick={() => api.open_data_dir()}><FolderOpenIcon /> {t("settings_open_folder")}</Button>
+      {#if settings.data?.data_location === "user" && appFolder}
+        <Button variant="ghost" size="sm" title={appFolder.path} disabled={moveData.isPending} onclick={() => moveData.mutate("app")}>
+          <FolderInputIcon /> {t("settings_data_move_app")}
+        </Button>
+      {/if}
+    </Card.Footer>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>{t("settings_background_title")}</Card.Title>
+      <Card.Description>{tray ? t("settings_background_tray") : t("settings_background_no_tray")}</Card.Description>
+    </Card.Header>
+    {#if tray}
+      <Card.Content>
+        <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+          <span>
+            <span class="block font-medium">{t("settings_close_to_tray")}</span>
+            <span class="block text-xs text-muted-foreground">{t("settings_close_to_tray_hint")}</span>
+          </span>
+          <Switch checked={settings.data?.close_to_tray ?? true} disabled={!settings.data || closeToTray.isPending}
+            onCheckedChange={(on) => closeToTray.mutate(on)} />
+        </label>
+      </Card.Content>
+    {/if}
+    <Card.Footer class="gap-2">
+      <Button variant="ghost" size="sm" onclick={() => api.hide_window()}>{t("settings_hide_window")}</Button>
+      <Button variant="destructive" size="sm" onclick={() => (quitOpen = true)}><PowerIcon /> {t("settings_quit")}</Button>
+    </Card.Footer>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header><Card.Title>{t("settings_activity_title")}</Card.Title></Card.Header>
+    <Card.Content>
+      <ScrollArea class="h-72">
+        <ul class="space-y-1 pr-3 font-mono text-xs">
+          {#each activity as e (e.id)}
+            <li class={cn("flex gap-3", LEVEL_CLASS[e.level])}>
+              <span class="shrink-0 text-muted-foreground/60">{new Date(e.time * 1000).toLocaleTimeString(i18n.locale)}</span>
+              <span class="selectable min-w-0 break-words">{tm(e.message)}</span>
+            </li>
+          {:else}
+            <li class="text-muted-foreground">{t("settings_activity_empty")}</li>
+          {/each}
+        </ul>
+      </ScrollArea>
+    </Card.Content>
+  </Card.Root>
+</div>
+
+<ConfirmDialog
+  bind:open={quitOpen}
+  title={t("settings_quit_title")}
+  description={t("settings_quit_description")}
+  confirmLabel={t("common_quit")}
+  onConfirm={() => api.quit()}
+/>

@@ -1,0 +1,399 @@
+"""What the web UI can call.
+
+Every public method of Api is callable from the frontend through the
+generated client (app/gui/frontend/src/lib/api.gen.ts). Type hints are the
+contract: arguments are validated against them, results serialized with
+them, and the TypeScript types generated from them. So annotate every
+parameter and return value, and use names the frontend may see.
+
+Errors meant for the user are raised as AppError (a translatable code);
+anything else reaches the UI as UNEXPECTED_ERROR.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from typing import TYPE_CHECKING, Any, Callable, Optional, get_type_hints
+
+from pydantic import TypeAdapter, ValidationError, validate_call
+
+from app import credentials
+from app import events as activity
+from app import shortcuts as sc
+from app.db import Shortcut, Track
+from app.events import ActivityEvent
+from app.gui import native
+from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
+                            PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
+                            ShortcutsData)
+from app.messages import AppError, Code, Message, message
+from app.paths import APP_DIR, user_dir
+
+if TYPE_CHECKING:
+    from app.custom_spotify import CustomSpotify
+    from app.gui.app import GuiApp
+    from app.hotkeys import HotkeyManager
+
+_LIKED_TTL = 20.0  # seconds before re-asking Spotify whether a track is liked
+
+
+class Api:
+    def __init__(self, app: "GuiApp") -> None:
+        self._app = app
+        self._tracks: dict[str, Track] = {}               # last seen tracks, for actions by id
+        self._liked: dict[str, tuple[bool, float]] = {}   # track id -> (liked, checked at)
+        self._lock = threading.Lock()
+
+    # ── helpers ─────────────────────────────────────────────────────────────
+
+    def _spotify(self) -> "CustomSpotify":
+        if self._app.spotify is None:
+            raise AppError(Code.NOT_CONNECTED)
+        return self._app.spotify
+
+    def _hotkeys(self) -> "HotkeyManager":
+        if self._app.hotkeys is None:
+            raise AppError(Code.HOTKEYS_NOT_RUNNING)
+        return self._app.hotkeys
+
+    def _track(self, track_id: str) -> Track:
+        with self._lock:
+            track = self._tracks.get(track_id)
+        if track is None:
+            sp = self._spotify()
+            track = sp.db.get_track(track_id) or Track.from_api(sp.session.track(track_id))
+        if track is None:
+            raise AppError(Code.UNKNOWN_TRACK)
+        return track
+
+    def _is_liked(self, track_id: str) -> bool:
+        with self._lock:
+            cached = self._liked.get(track_id)
+        if cached and time.monotonic() - cached[1] < _LIKED_TTL:
+            return cached[0]
+        liked = self._spotify().is_liked(track_id)
+        with self._lock:
+            self._liked[track_id] = (liked, time.monotonic())
+        return liked
+
+    # ── app state & setup ───────────────────────────────────────────────────
+
+    def state(self) -> AppState:
+        app = self._app
+        sp = app.spotify
+        return AppState(
+            status=app.status,
+            error=app.error,
+            data_dir=str(app.data_dir) if app.data_dir else None,
+            user=sp.display_name if sp else None,
+            paused=app.is_paused(),
+            syncing=bool(sp and sp.syncing),
+            tray=app.has_tray(),
+            language=app.language(),
+            view_mode=app.view_mode(),
+            on_top=app.on_top(),
+            opacity=app.opacity(),
+            custom_titlebar=app.custom_titlebar(),
+            backdrop=app.backdrop(),
+        )
+
+    def setup_options(self) -> SetupOptions:
+        return SetupOptions(
+            locations=[SetupLocation(id="user", path=str(user_dir())), SetupLocation(id="app", path=str(APP_DIR))],
+            dashboard_url=credentials.DASHBOARD_URL,
+            redirect_url=credentials.redirect_url(),
+        )
+
+    def complete_setup(self, location: Location, client_id: str) -> None:
+        if not credentials.is_valid_client_id(client_id):
+            raise AppError(Code.INVALID_CLIENT_ID)
+        self._app.complete_setup(credentials.location_dir(location), client_id)
+
+    def retry_connect(self) -> None:
+        self._app.connect()
+
+    def open_dashboard(self) -> None:
+        webbrowser.open(credentials.DASHBOARD_URL)
+
+    def events(self, since: int) -> list[ActivityEvent]:
+        return activity.since(since)
+
+    def set_language(self, language: Optional[str]) -> None:
+        """None follows the system language."""
+        self._app.set_language(language)
+
+    def set_view_mode(self, mode: ViewMode) -> None:
+        """Switch between the full window and the mini player (resizes the window)."""
+        self._app.set_view_mode(mode)
+
+    def set_on_top(self, enabled: bool) -> None:
+        """Keep the mini player above other windows."""
+        self._app.set_on_top(enabled)
+
+    def set_close_to_tray(self, enabled: bool) -> None:
+        self._app.set_close_to_tray(enabled)
+
+    def set_opacity(self, value: float) -> None:
+        """Mini player opacity, 0.2 .. 1."""
+        self._app.set_opacity(value)
+
+    def grow_window(self, delta_height: int) -> None:
+        """Make the window taller (or shorter, if negative) by this many pixels."""
+        self._app.grow_window(delta_height)
+
+    # ── now playing ─────────────────────────────────────────────────────────
+
+    def now_playing(self) -> NowPlaying:
+        sp = self._spotify()
+        pb = sp.playback()
+        if not pb:
+            return NowPlaying(active=False, devices=[
+                Device(id=d["id"], name=d.get("name") or "?", type=d.get("type") or "")
+                for d in sp.devices() if d.get("id") and not d.get("is_restricted")
+            ])
+        result = NowPlaying(
+            active=True,
+            is_playing=bool(pb.get("is_playing")),
+            progress_ms=pb.get("progress_ms") or 0,
+            shuffle=bool(pb.get("shuffle_state")),
+            repeat=pb.get("repeat_state") or "off",
+            device=(pb.get("device") or {}).get("name"),
+        )
+        track = Track.from_api(pb.get("item"))
+        if track is None:
+            return result
+        with self._lock:
+            self._tracks[track.id] = track
+        containing = {p.id for p in sp.db.playlists_containing(track.id)}
+        result.track = track
+        result.liked = self._is_liked(track.id)
+        result.playlists = [
+            NowPlayingPlaylist(id=p.id, name=p.name, image_url=p.image_url, contains=p.id in containing)
+            for p in sp.db.list_playlists() if p.visible
+        ]
+        return result
+
+    def set_liked(self, track_id: str, liked: bool) -> bool:
+        changed = self._spotify().set_liked(liked, self._track(track_id))
+        with self._lock:
+            self._liked[track_id] = (liked, time.monotonic())
+        return changed
+
+    def set_in_playlist(self, track_id: str, playlist_id: str, present: bool) -> bool:
+        return self._spotify().set_in_playlist(playlist_id, present, self._track(track_id))
+
+    def open_spotify(self) -> None:
+        """Start the Spotify app, then start playing on it once it shows up."""
+        sp = self._spotify()
+        known = {d["id"] for d in sp.devices()}
+        if not native.launch_spotify():
+            raise AppError(Code.SPOTIFY_NOT_FOUND)
+        activity.log(Code.SPOTIFY_STARTING)
+
+        def wait_and_play() -> None:
+            for _ in range(30):  # the app needs a few seconds to register
+                time.sleep(1)
+                try:
+                    fresh = [d for d in sp.devices() if d.get("id") and d["id"] not in known]
+                    if fresh:
+                        sp.play_on(fresh[0]["id"])
+                        return
+                except Exception:
+                    pass
+            activity.log(Code.SPOTIFY_NO_DEVICE, "warning")
+
+        threading.Thread(target=wait_and_play, name="spotify-launch", daemon=True).start()
+
+    def play_on_device(self, device_id: str) -> None:
+        self._spotify().play_on(device_id)
+
+    def playback(self, command: PlaybackCommand) -> None:
+        sp = self._spotify()
+        {
+            "play_pause": sp.play_pause,
+            "next": sp.next_track,
+            "previous": sp.previous_track,
+            "shuffle": sp.shuffle_toggle,
+            "repeat": sp.loop_toggle,
+        }[command]()
+
+    # ── shortcuts ───────────────────────────────────────────────────────────
+
+    def shortcuts(self) -> ShortcutsData:
+        current = self._hotkeys().shortcuts
+        return ShortcutsData(
+            actions=sc.ACTIONS,
+            shortcuts=current,
+            conflicts=sorted(sc.conflicts(current)),
+            playlists=[PlaylistRef(id=p.id, name=p.name) for p in self._spotify().db.list_playlists()],
+            config_path=str(self._hotkeys().config_path),
+        )
+
+    def save_shortcuts(self, items: list[Shortcut]) -> SaveShortcutsResult:
+        shortcuts = [
+            Shortcut(action=s.action, hotkey=sc.normalize_hotkey(s.hotkey) if s.hotkey else "",
+                     playlist_id=s.playlist_id or None)
+            for s in items
+        ]
+        errors = sc.validate(shortcuts)
+        if errors:
+            return SaveShortcutsResult(ok=False, errors=errors)
+        self._hotkeys().replace(shortcuts)
+        activity.log(Code.SHORTCUTS_SAVED, "success", count=len(shortcuts))
+        return SaveShortcutsResult(ok=True, conflicts=sorted(sc.conflicts(shortcuts)))
+
+    def record_hotkey(self) -> Optional[str]:
+        return self._hotkeys().record() or None
+
+    def cancel_record(self) -> None:
+        if self._app.hotkeys:
+            self._app.hotkeys.cancel_record()
+
+    def set_paused(self, paused: bool) -> None:
+        self._hotkeys().set_paused(paused)
+
+    # ── playlists ───────────────────────────────────────────────────────────
+
+    def playlists(self) -> list[PlaylistSummary]:
+        db = self._spotify().db
+        counts = db.track_counts()
+        return [
+            PlaylistSummary(id=p.id, name=p.name, image_url=p.image_url, visible=p.visible,
+                            owner_id=p.owner_id, track_count=counts.get(p.id, 0))
+            for p in db.list_playlists()
+        ]
+
+    def playlist_tracks(self, playlist_id: str) -> list[Track]:
+        tracks = self._spotify().db.playlist_tracks(playlist_id)
+        with self._lock:
+            self._tracks.update((t.id, t) for t in tracks)
+        return tracks
+
+    def set_playlist_visible(self, playlist_id: str, visible: bool) -> None:
+        self._spotify().db.set_playlist_visible(playlist_id, visible)
+
+    def sync_now(self) -> bool:
+        return self._spotify().sync_library()
+
+    # ── settings ────────────────────────────────────────────────────────────
+
+    def settings(self) -> Settings:
+        app = self._app
+        client_id = credentials.read_client_id(app.db) if app.db else None
+        return Settings(
+            data_dir=str(app.data_dir) if app.data_dir else None,
+            client_id=f"{client_id[:4]}…{client_id[-4:]}" if client_id else None,
+            redirect_url=credentials.redirect_url(app.db),
+            dashboard_url=credentials.DASHBOARD_URL,
+            language=app.language(),
+            config_path=str(app.config_path()) if app.config_path() else None,
+            close_to_tray=app.close_to_tray(),
+            data_location=app.data_location(),
+            data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in ("user", "app")],
+        )
+
+    def change_client_id(self, client_id: str) -> None:
+        """Save a new Client ID and forget the login made with the old one.
+        Takes effect on the next start."""
+        db = self._app.db
+        if db is None:
+            raise AppError(Code.SETUP_REQUIRED)
+        if not credentials.is_valid_client_id(client_id):
+            raise AppError(Code.INVALID_CLIENT_ID)
+        credentials.save_client_id(db, client_id)
+        credentials.forget_login(db)
+        activity.log(Code.CLIENT_ID_CHANGED, "warning")
+
+    def move_data(self, location: Location) -> None:
+        """Move the data (database, config.yaml) to the per-user folder or
+        next to the app, and reconnect from there."""
+        self._app.move_data(location)
+
+    def open_data_dir(self) -> None:
+        _open_path(self._app.data_dir)
+
+    def open_config_file(self) -> None:
+        """Open config.yaml in the default editor (changes apply on save)."""
+        _open_path(self._app.config_path())
+
+    def window_drag(self) -> None:
+        """Start moving the window (mouse-down on the custom title bar)."""
+        self._app.drag_window()
+
+    def window_resize(self, edge: ResizeEdge) -> None:
+        """Start resizing from a window edge (mouse-down on a resize handle)."""
+        self._app.resize_from(edge)
+
+    def window_minimize(self) -> None:
+        self._app.minimize_window()
+
+    def window_toggle_maximize(self) -> bool:
+        return self._app.toggle_maximize()
+
+    def window_close(self) -> None:
+        """Like the system close button: to the tray, or quit (per settings)."""
+        threading.Thread(target=self._app.close_window, daemon=True).start()
+
+    def hide_window(self) -> None:
+        self._app.hide_window()
+
+    def quit(self) -> None:
+        threading.Thread(target=self._app.quit, daemon=True).start()
+
+
+def _open_path(path) -> None:
+    if not path:
+        return
+    if sys.platform == "win32":
+        os.startfile(path)  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
+
+
+# ── bridge ──────────────────────────────────────────────────────────────────
+
+def api_methods() -> dict[str, Callable]:
+    """The public methods of Api, in definition order."""
+    return {name: fn for name, fn in vars(Api).items() if callable(fn) and not name.startswith("_")}
+
+
+_response = TypeAdapter(Message)
+
+
+class Bridge:
+    """The one object handed to pywebview. The frontend calls
+    `call(method, args)` and always gets `{ok: true, value}` or
+    `{ok: false, error: Message}`, so errors stay translatable."""
+
+    def __init__(self, api: Api) -> None:
+        self._api = api
+        self._methods: dict[str, tuple[Callable, TypeAdapter]] = {}
+        for name, fn in api_methods().items():
+            self._methods[name] = (
+                validate_call(getattr(api, name)),
+                TypeAdapter(get_type_hints(fn).get("return", Any)),
+            )
+
+    def call(self, method: str, args: list) -> dict:
+        entry = self._methods.get(method)
+        if entry is None:
+            return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=f"no method {method}"))}
+        fn, result = entry
+        try:
+            value = fn(*(args or []))
+            return {"ok": True, "value": result.dump_python(value, mode="json")}
+        except AppError as e:
+            return {"ok": False, "error": _dump(e.message)}
+        except ValidationError as e:
+            return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=f"{method}: {e}"))}
+        except Exception as e:
+            activity.log(Code.UNEXPECTED_ERROR, "error", error=f"{method}: {e or type(e).__name__}")
+            return {"ok": False, "error": _dump(message(Code.UNEXPECTED_ERROR, error=str(e) or type(e).__name__))}
+
+
+def _dump(msg: Message) -> dict:
+    return _response.dump_python(msg, mode="json")

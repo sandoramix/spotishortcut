@@ -1,30 +1,89 @@
 # SpotiShortcut
 
-**With this app you can easily manage currently listening song with custom shortcuts**.
-**It also uses a local sqlite database for songs caching**.
+**Global hotkeys for the song you're listening to on Spotify**, with a small desktop app to manage them.
 
-- Adding/removing it from playlist/liked
-- Toggling the shuffle or loop button
-
----
-
-## Installation
-
-- Go to [Spotify Developers Dashboard](https://developer.spotify.com/dashboard/) and create an application
-
-- In app Settings set "Redirect url" to <http://127.0.0.1:9005>
-- Configure .env_example and save it as .env
-- Run init.bat
-- configure config_example.yaml and save it as config.yaml
-  - _If you need help with key names, run hotkey_helper.bat
-- Run generated start.bat
+- Add/remove the playing song to/from playlists or Liked Songs
+- Play/pause, next, previous, shuffle and repeat
+- **Now Playing** view: see the current song and flip it in/out of any of your playlists
+- **Mini player**: a tiny always-on-top window with adjustable background transparency
+- **Shortcut editor**: press *Record*, hit your keys, done. Playlists get one-click "add hotkey" buttons
+- **Playlists** view: browse your playlists, remove songs, choose which ones show on Now Playing
+- Nothing playing? Start Spotify or resume on another device from the app
+- Runs in the system tray, so hotkeys keep working with the window closed
 
 ---
 
-## Python 3.10
+## Download
 
-- pynput
-- python-dotenv
-- PyYAML
-- requests
-- spotipy
+Grab the single-file executable for Windows or Linux from the
+[latest release](https://github.com/sandoramix/spotishortcut/releases/latest). No install: run it and
+the app walks you through connecting your Spotify account (you create a free Spotify app and paste its
+Client ID; the steps are shown in the window).
+
+**Linux:** needs GTK/WebKit from your distro (e.g. `sudo apt install gir1.2-webkit2-4.1`) and, for the
+tray icon, a desktop with tray support (without it, closing the window quits).
+
+---
+
+## Run from source
+
+Needs Python 3.10+.
+
+```
+python run.py            # the app (python3 on Linux)
+python run.py --cli      # terminal only, no window
+```
+
+The first start creates `.venv` and installs the requirements (about 20 seconds); later starts are
+instant. **Linux** also needs the GTK bindings: `sudo apt install python3-gi gir1.2-webkit2-4.1`.
+
+Stuck window or bad config? Press `Ctrl+\` (or `Ctrl+C`) in the terminal to quit.
+
+---
+
+## Where your data lives
+
+At first start you choose your user folder (`%APPDATA%\SpotiShortcut` on Windows,
+`~/.config/spotishortcut` on Linux) or the app folder (portable). It holds:
+
+- `config.yaml`: your shortcuts. Edit it in the app or by hand; changes apply on save.
+  It is created from `config.example.yaml`, which documents every action.
+- `spotishortcut.db`: settings, login and the song cache.
+
+*Settings* shows the folder and can move the data between the two places in one click.
+
+---
+
+## Development
+
+The UI is Svelte 5 + Vite + Tailwind (shadcn-svelte) in `app/gui/frontend`, shown in a
+[pywebview](https://pywebview.flowrl.com/) window. The built UI (`app/gui/frontend/dist`) is committed,
+so running from source needs no Node.js. To work on the UI (needs Node.js):
+
+```
+python run.py --dev       # Vite dev server with hot reload + the app
+python run.py --codegen   # regenerate TypeScript types from the Python models
+```
+
+Types shared by Python and the UI are declared once in Python (Pydantic) and generated into
+`src/lib/api.gen.ts`. UI text lives in `src/lib/i18n` (English in `en.ts`; add a language by adding a file
+next to it).
+
+### Build the executable
+
+```
+python run.py --build     # -> build/dist/SpotiShortcut(.exe)
+```
+
+PyInstaller packs everything into one file; the data files are created at first run.
+
+### Releases
+
+GitHub Actions (`.github/workflows/build.yml`) builds Windows and Linux executables on every push and
+pull request (downloadable from the workflow run). **Pushing a version tag publishes a release** with
+both files attached:
+
+```
+git tag v2.1.0
+git push origin v2.1.0
+```

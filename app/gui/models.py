@@ -1,0 +1,116 @@
+"""Shapes the web UI receives and sends.
+
+This file plus the type hints of app.gui.api.Api are the single source of
+the frontend's TypeScript types: `python run.py --codegen` (also run by
+`npm run dev/build`) writes app/gui/frontend/src/lib/api.gen.ts from them.
+Field names cross the bridge unchanged (snake_case).
+"""
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel
+
+from app.db import Shortcut, Track
+from app.messages import Message
+from app.shortcuts import ActionInfo
+
+Status = Literal["setup", "connecting", "ready", "error"]
+RepeatState = Literal["off", "context", "track"]
+PlaybackCommand = Literal["play_pause", "next", "previous", "shuffle", "repeat"]
+Location = Literal["user", "app"]
+ViewMode = Literal["full", "compact"]
+ResizeEdge = Literal["left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"]
+
+
+class AppState(BaseModel):
+    status: Status
+    error: Optional[str]
+    data_dir: Optional[str]
+    user: Optional[str]
+    paused: bool
+    syncing: bool
+    tray: bool
+    language: Optional[str]
+    view_mode: ViewMode
+    on_top: bool
+    opacity: float  # mini player only
+    custom_titlebar: bool  # the UI draws the title bar (system one hidden)
+    backdrop: bool  # the window is see-through: opacity fades only the UI background
+
+
+class SetupLocation(BaseModel):
+    id: Location
+    path: str
+
+
+class SetupOptions(BaseModel):
+    locations: list[SetupLocation]
+    dashboard_url: str
+    redirect_url: str
+
+
+class NowPlayingPlaylist(BaseModel):
+    id: str
+    name: str
+    image_url: Optional[str]
+    contains: bool
+
+
+class Device(BaseModel):
+    id: str
+    name: str
+    type: str  # Computer, Smartphone, Speaker, ...
+
+
+class NowPlaying(BaseModel):
+    active: bool
+    is_playing: bool = False
+    progress_ms: int = 0
+    shuffle: bool = False
+    repeat: RepeatState = "off"
+    device: Optional[str] = None
+    track: Optional[Track] = None
+    liked: bool = False
+    playlists: list[NowPlayingPlaylist] = []
+    devices: list[Device] = []  # when nothing is active: where playback could start
+
+
+class PlaylistRef(BaseModel):
+    id: str
+    name: str
+
+
+class ShortcutsData(BaseModel):
+    actions: list[ActionInfo]
+    shortcuts: list[Shortcut]
+    conflicts: list[str]
+    playlists: list[PlaylistRef]
+    config_path: str
+
+
+class SaveShortcutsResult(BaseModel):
+    ok: bool
+    errors: list[Message] = []
+    conflicts: list[str] = []
+
+
+class PlaylistSummary(BaseModel):
+    id: str
+    name: str
+    image_url: Optional[str]
+    visible: bool
+    owner_id: str
+    track_count: int
+
+
+class Settings(BaseModel):
+    data_dir: Optional[str]
+    client_id: Optional[str]  # masked
+    redirect_url: str
+    dashboard_url: str
+    language: Optional[str]
+    config_path: Optional[str]
+    close_to_tray: bool
+    data_location: Optional[Location]  # which standard folder holds the data (None: another one)
+    data_locations: list[SetupLocation]  # the standard folders, for "move to"

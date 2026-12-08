@@ -1,208 +1,204 @@
+from __future__ import annotations
 
-import os
-import threading
-from app.utils import currentTime, line, SCOPES
-from dotenv import load_dotenv
+from typing import Callable, Optional
 
 from spotipy import Spotify
 from spotipy.exceptions import SpotifyException
-from spotipy.oauth2 import SpotifyOAuth
+from spotipy.oauth2 import SpotifyPKCE
+
+from app.credentials import DatabaseTokenCache, read_client_id, redirect_url
+from app.db import Database, Playlist, Track
+from app.events import log
+from app.messages import Code
+from app.sync import LibrarySync, SyncResult
+from app.utils import SCOPES
 
 
-from app.database import SpotifyDB
+def track_params(track: Track, playlist: Optional[Playlist] = None) -> dict:
+    """Message parameters for a track (artists stay a list)."""
+    params: dict = {"track": track.name, "artists": [a.name for a in track.artists]}
+    if playlist:
+        params["playlist"] = playlist.name
+    return params
 
 
-class CustomSpotify():
+def log_sync_result(result: SyncResult) -> None:
+    if result.error:
+        log(Code.SYNC_FAILED, "error", error=str(result.error))
+    else:
+        log(Code.SYNC_DONE, "success", updated=result.fetched, unchanged=result.unchanged, removed=result.removed)
 
-    def __init__(self) -> None:
-        load_dotenv()
-        self.th = [None]
 
-        self.ID = os.environ['CLIENT_ID']
-        self.SECRET = os.environ['CLIENT_SECRET']
-        self.REDIRECT_URL = os.environ['REDIRECT_URL']
-        
+class CustomSpotify:
+    """Playback/library actions the hotkeys and the GUI call."""
 
-        self.oauth = SpotifyOAuth(
-            client_id=self.ID, client_secret=self.SECRET, redirect_uri=self.REDIRECT_URL, scope=SCOPES)
+    def __init__(self, db: Database) -> None:
+        """`db` must already hold a Client ID (see app.credentials).
+        Blocks until the user is logged in (opens the browser the first time)."""
+        client_id = read_client_id(db)
+        if not client_id:
+            raise RuntimeError("No Spotify Client ID configured")
+        # PKCE: no client secret needed. spotipy refreshes the access token
+        # by itself when it expires, so no refresh timer thread is needed.
+        self.oauth = SpotifyPKCE(
+            client_id=client_id,
+            redirect_uri=redirect_url(db),
+            scope=SCOPES,
+            cache_handler=DatabaseTokenCache(db),
+        )
         self.session = Spotify(oauth_manager=self.oauth)
-        
-        self.RTOKEN = self.oauth.get_access_token()["refresh_token"]
+        me = self.session.current_user()
+        self.user_id: str = me["id"]
+        self.display_name: str = me.get("display_name") or self.user_id
+        log(Code.LOGGED_IN, "success", user=self.display_name)
 
-        self.TOKEN = self.oauth.get_access_token(as_dict=False)
-        self.tkn_update(True)
+        self.db = db
+        self.sync = LibrarySync(self.session, self.db, self.user_id)
+        self.syncing = False
+        self.sync_library()
 
-        self.db = SpotifyDB(self.session)
+    def sync_library(self, on_done: Optional[Callable[[SyncResult], None]] = None) -> bool:
+        """Start a background sync. False if one is already running."""
+        if self.syncing:
+            return False
+        self.syncing = True
+        log(Code.SYNC_STARTED)
 
+        def done(result: SyncResult) -> None:
+            self.syncing = False
+            log_sync_result(result)
+            if on_done:
+                on_done(result)
 
-    def current_playback(self, section=None) -> dict or None:
-        raw = self.session.current_playback()
+        self.sync.start_background(done)
+        return True
+
+    # ── playback ────────────────────────────────────────────────────────────
+
+    def playback(self) -> Optional[dict]:
+        """Raw playback state, None when nothing is playing on any device."""
+        return self.session.current_playback() or None
+
+    def _require_playback(self) -> Optional[dict]:
+        raw = self.playback()
         if not raw:
-            print(f'EXECUTION ERROR, TRY AGAIN\n{line()}')
-            return None
-        return raw if not section else raw[section]
+            log(Code.NO_PLAYBACK, "warning")
+        return raw
+
+    def current_track(self) -> Optional[Track]:
+        raw = self.session.currently_playing()
+        track = Track.from_api((raw or {}).get("item"))
+        if track is None:
+            log(Code.NOTHING_PLAYING, "warning")
+        return track
 
     def loop_toggle(self) -> None:
-        state = self.current_playback("repeat_state")
-
-        if not state:
+        playback = self._require_playback()
+        if not playback:
             return
-
-        changed_state = "off"
-        if state == "off":
-            changed_state = "context"
-        elif state == "context":
-            changed_state = "track"
-
-        self.session.repeat(changed_state)
-        state = changed_state.upper()
-        print(f'STATE CHANGED TO {state}\n{line()}')
+        next_state = {"off": "context", "context": "track"}.get(playback["repeat_state"], "off")
+        self.session.repeat(next_state)
+        log({"off": Code.REPEAT_OFF, "context": Code.REPEAT_CONTEXT, "track": Code.REPEAT_TRACK}[next_state])
 
     def shuffle_toggle(self) -> None:
-        state = self.current_playback("shuffle_state")
-        if not state:
+        playback = self._require_playback()
+        if not playback:
             return
+        enabled = not playback["shuffle_state"]
+        self.session.shuffle(enabled)
+        log(Code.SHUFFLE_ON if enabled else Code.SHUFFLE_OFF)
 
-        self.session.shuffle(not state)
-        print(f'SHUFFLE => {"ON" if not state else "OFF"}\n{line()}')
-
-# ─────────────────────────────────────────────────────────────────────────────────────────────
-
-    def likedSongsHandler(self, songs=[], removing=False) -> None:
-        check = self.items_in_saved_check(songs)
-        for i in range(len(songs)):
-            result = False
-            if check[i] == removing:
-                if removing:
-                    self.session.current_user_saved_tracks_delete([songs[i]])
-                else:
-                    self.session.current_user_saved_tracks_add([songs[i]])
-                result = True
-            print(f"[{'TRUE' if result else 'FALSE'}] SONG {'ADDED TO' if not removing else 'REMOVED FROM'} LIKED:\n=> {self.song_name(songs[i])}\n{line()}")
-
-    def playlistSongsHandler(self, playlist, songs=[], removing=False) -> None:
-        
-        for i in songs:
-            songExistInPlaylist = self.db.playlist_has_song(playlist, i)
-            result = False
-
-            song = self.db.song(i)
-            if not song:
-                song = self.db.json_extract_song_info(self.session.track(i))
-            
-            
-            try:
-                PLAYLIST=self.session.playlist(playlist)
-                if not PLAYLIST: raise SpotifyException(-1,404,"Playlist doesn't exist")
-                if removing and songExistInPlaylist:
-                    self.session.playlist_remove_all_occurrences_of_items(playlist, songs)
-                    self.db.playlist_delete_song(playlist, song[0])
-                    result = True
-
-                elif not removing and not songExistInPlaylist:
-                    self.session.playlist_add_items(playlist, songs)
-                    self.db.addSongsToPlaylist(playlist, song)
-                    result = True
-            except KeyboardInterrupt:
-                self.exit()
-            
-            except SpotifyException:
-                print(f"[ERROR] INVALID PLAYLIST ID\n{line()}")
-                continue
-            except Exception as e:
-                print(e)
-            print(f"[{'TRUE' if result else 'FALSE'}] SONG {'REMOVED FROM' if removing else 'ADDED TO'} PLAYLIST {'['+PLAYLIST['name']+']' if 'name' in PLAYLIST else None}\n=> {self.song_name(song)}\n{line()}\a")
-# ---------------------------------------------------------------------------------------------
-
-
-# ─────────────────────────────────────────────────────────────────────────────────────────────
-
-    def remove_current_from_liked(self) -> None:
-        current = self.current_song_id()
-        if current == None:
+    def play_pause(self) -> None:
+        playback = self._require_playback()
+        if not playback:
             return
-        self.likedSongsHandler([current], True)
+        if playback.get("is_playing"):
+            self.session.pause_playback()
+        else:
+            self.session.start_playback()
+
+    def devices(self) -> list[dict]:
+        """Spotify apps the user is logged into right now (raw API items)."""
+        return (self.session.devices() or {}).get("devices") or []
+
+    def play_on(self, device_id: str) -> None:
+        """Move playback to a device and start playing there."""
+        self.session.transfer_playback(device_id, force_play=True)
+
+    def next_track(self) -> None:
+        self.session.next_track()
+
+    def previous_track(self) -> None:
+        self.session.previous_track()
+
+    # ── liked songs ─────────────────────────────────────────────────────────
+
+    def is_liked(self, track_id: str) -> bool:
+        return bool(self.session.current_user_saved_tracks_contains([track_id])[0])
+
+    def set_liked(self, liked: bool, track: Optional[Track] = None) -> bool:
+        """Make `track` (default: the playing one) liked or not.
+        Returns True if anything changed."""
+        track = track or self.current_track()
+        if not track:
+            return False
+        changed = self.is_liked(track.id) != liked
+        if changed:
+            if liked:
+                self.session.current_user_saved_tracks_add([track.id])
+            else:
+                self.session.current_user_saved_tracks_delete([track.id])
+            log(Code.LIKED if liked else Code.UNLIKED, "success", **track_params(track))
+        else:
+            log(Code.ALREADY_LIKED if liked else Code.ALREADY_UNLIKED, **track_params(track))
+        return changed
 
     def add_current_to_liked(self) -> None:
-        current = self.current_song_id()
-        if current == None:
-            return
-        self.likedSongsHandler([current])
+        self.set_liked(True)
 
+    def remove_current_from_liked(self) -> None:
+        self.set_liked(False)
 
-# ---------------------------------------------------------------------------------------------
+    # ── playlists ───────────────────────────────────────────────────────────
 
-    def add_current_to_playlist(self, playlist) -> None:
-        current = self.current_song_id()
-        if current == None:
-            return
-        self.playlistSongsHandler(playlist, [current])
+    def set_in_playlist(self, playlist_id: str, present: bool, track: Optional[Track] = None) -> bool:
+        """Add `track` (default: the playing one) to a playlist, or remove it.
+        Returns True if anything changed."""
+        track = track or self.current_track()
+        if not track:
+            return False
 
-    def remove_current_from_playlist(self, playlist) -> None:
-        current = self.current_song_id()
-        if current == None:
-            return
-        self.playlistSongsHandler(playlist, [current], True)
-# ─────────────────────────────────────────────────────────────────────────────────────────────
+        playlist = self.db.get_playlist(playlist_id) or self.sync.sync_playlist(playlist_id)
+        if playlist is None:
+            log(Code.UNKNOWN_PLAYLIST, "error", playlist_id=playlist_id)
+            return False
 
-    def items_in_saved_check(self, songs=[]) -> list:
-        if len(songs) == 0:
-            return None
-        return self.session.current_user_saved_tracks_contains(songs)
-
-    def song_ids_from_playlist(self, playlist) -> list:
-        ids = []
-        tracks = self.db.playlist_json(playlist)['tracks']
-
-        for i in tracks:
-            ids.append(i[0])
-
-        return ids
-# ─────────────────────────────────────────────────────────────────────────────────────────────
-
-    def current_song(self) -> dict:
-        raw = self.session.current_playback()
-        if not raw:
-            return None
-        return self.db.json_extract_song_info(self.session.current_playback()["item"])
-
-    def current_song_id(self) -> str:
-        raw = self.current_song()
-        if raw == None:
-            print(f'NO SONG IS PLAYING\n{line()}')
-            return None
-        return raw[0]
-
-    def song_name(self, song=None, local=False) -> str:
-        if song == None:
-            song = self.db.json_extract_song_info(self.current_song())
-        elif isinstance(song, str):
-            song = self.db.json_extract_song_info(self.session.track(song))
-        return song[1] + ' [' + song[2]+']'
-
-
-# ───────────────────────────────────UpdateToken─────────────────────────────────────────────
-
-
-    def tkn_update(self, flag=False) -> None:
-        self.th[0] = threading.Timer(3600, self.tkn_update)
-        self.th[0].start()
-
-        if flag:
-            print(
-                f'{line()}\nSPOTIFY UPDATER │ {currentTime()}\n{line()}')
-            return
-
-        print(
-            f'TOKEN UPDATED │ {currentTime()}\n{line()}')
-
-        self.oauth.refresh_access_token(self.RTOKEN)
-        self.TOKEN = self.oauth.get_access_token(as_dict=False)
-
-# ─────────────────────────────────────Exit──────────────────────────────────────────────────
-    def exit(self):
+        changed = self.db.playlist_has_track(playlist_id, track.id) != present
         try:
-            self.th[0].cancel()
-        except:
-            print(f"ERROR WITH CLOSING THE TIMER THREAD\n{line()}")
-        SystemExit()
+            if changed and present:
+                self.session.playlist_add_items(playlist_id, [track.id])
+                self.db.add_to_playlist(playlist_id, track)
+            elif changed:
+                self.session.playlist_remove_all_occurrences_of_items(playlist_id, [track.id])
+                self.db.remove_from_playlist(playlist_id, track.id)
+        except SpotifyException as e:
+            log(Code.SPOTIFY_REFUSED, "error", error=str(e.msg))
+            return False
+
+        if changed:
+            log(Code.ADDED_TO_PLAYLIST if present else Code.REMOVED_FROM_PLAYLIST, "success",
+                **track_params(track, playlist))
+        else:
+            log(Code.ALREADY_IN_PLAYLIST if present else Code.NOT_IN_PLAYLIST, **track_params(track, playlist))
+        return changed
+
+    def add_current_to_playlist(self, playlist_id: str) -> None:
+        self.set_in_playlist(playlist_id, True)
+
+    def remove_current_from_playlist(self, playlist_id: str) -> None:
+        self.set_in_playlist(playlist_id, False)
+
+    # ── shutdown ────────────────────────────────────────────────────────────
+
+    def exit(self) -> None:
+        self.db.close()

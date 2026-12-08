@@ -1,0 +1,130 @@
+"""Run SpotiShortcut from source with one command:
+
+    python run.py             (Windows; python3 on Linux)
+    python run.py --cli       terminal-only mode
+    python run.py --dev       UI development: Vite dev server with hot reload (needs Node.js)
+    python run.py --codegen   regenerate the frontend's TypeScript from the Python types
+    python run.py --build     single-file executable in build/dist (PyInstaller; rebuilds the UI if npm is present)
+
+The first run creates .venv and installs requirements.txt into it. Later runs
+start right away, reinstalling only when requirements.txt changed.
+Uses only the standard library, so it works before anything is installed.
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import venv
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+VENV = ROOT / ".venv"
+FRONTEND = ROOT / "app" / "gui" / "frontend"
+REQUIREMENTS = ROOT / "requirements.txt"
+STAMP = VENV / ".requirements.sha256"
+DEV_URL = "http://localhost:5173"
+
+
+def venv_python() -> Path:
+    return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def ensure_venv() -> None:
+    if not venv_python().exists():
+        print("First run: creating .venv ...")
+        # Linux: pywebview uses the system's GTK bindings (python3-gi), which
+        # pip can't install, so let the venv see system packages there.
+        venv.create(VENV, with_pip=True, system_site_packages=sys.platform.startswith("linux"))
+
+    digest = hashlib.sha256(REQUIREMENTS.read_bytes()).hexdigest()
+    if not STAMP.exists() or STAMP.read_text() != digest:
+        print("Installing dependencies ...")
+        subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check",
+                               "-q", "-r", str(REQUIREMENTS)])
+        STAMP.write_text(digest)
+
+
+def codegen() -> int:
+    return subprocess.call([str(venv_python()), "-m", "app.gui.codegen"], cwd=ROOT)
+
+
+PYINSTALLER = "pyinstaller==6.16.0"
+
+
+def build() -> int:
+    """One executable with everything inside (UI, icons, example config):
+    data files (config.yaml, database) are created next to it or in the
+    user folder at first run."""
+    npm = shutil.which("npm")
+    if npm:
+        if not (FRONTEND / "node_modules").exists():
+            subprocess.check_call([npm, "ci"], cwd=FRONTEND)
+        subprocess.check_call([npm, "run", "build"], cwd=FRONTEND)  # runs codegen first (prebuild)
+    elif not (FRONTEND / "dist" / "index.html").exists():
+        sys.exit("--build needs the built UI (app/gui/frontend/dist) or Node.js (npm) to build it.")
+    subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", PYINSTALLER])
+
+    out = ROOT / "build"
+    platform = ["webview.platforms.winforms", "webview.platforms.edgechromium"] if os.name == "nt" \
+        else ["webview.platforms.gtk"]
+    cmd = [
+        str(venv_python()), "-m", "PyInstaller", str(ROOT / "main.py"),
+        "--name", "SpotiShortcut", "--onefile", "--windowed", "--noconfirm", "--clean",
+        "--icon", str(ROOT / "app" / "gui" / "assets" / "icon.ico"),
+        "--distpath", str(out / "dist"), "--workpath", str(out / "work"), "--specpath", str(out),
+        # resources, at the paths app/paths.py expects inside the bundle
+        "--add-data", f"{FRONTEND / 'dist'}:app/gui/frontend/dist",
+        "--add-data", f"{ROOT / 'app' / 'gui' / 'assets'}:app/gui/assets",
+        "--add-data", f"{ROOT / 'config.example.yaml'}:.",
+        # backends chosen at runtime, invisible to PyInstaller's import scan
+        "--collect-submodules", "pystray", "--collect-submodules", "pynput",
+        *[arg for module in platform for arg in ("--hidden-import", module)],
+    ]
+    code = subprocess.call(cmd, cwd=ROOT)
+    if code == 0:
+        print(f"Built: {next((out / 'dist').iterdir())}")
+    return code
+
+
+def dev(args: list[str]) -> int:
+    npm = shutil.which("npm")
+    if not npm:
+        sys.exit("--dev needs Node.js (npm) to run the UI dev server.")
+    if not (FRONTEND / "node_modules").exists():
+        subprocess.check_call([npm, "install"], cwd=FRONTEND)
+    vite = subprocess.Popen([npm, "run", "dev"], cwd=FRONTEND)  # runs codegen first (predev)
+    try:
+        env = {**os.environ, "SPOTISHORTCUT_DEV_URL": DEV_URL}
+        return wait_for([str(venv_python()), str(ROOT / "main.py"), *args], env=env)
+    finally:
+        vite.terminate()
+
+
+def main() -> int:
+    if sys.version_info < (3, 10):
+        sys.exit("SpotiShortcut needs Python 3.10 or newer.")
+    ensure_venv()
+    args = sys.argv[1:]
+    if "--codegen" in args:
+        return codegen()
+    if "--build" in args:
+        return build()
+    if "--dev" in args:
+        return dev([a for a in args if a != "--dev"])
+    return wait_for([str(venv_python()), str(ROOT / "main.py"), *args])
+
+
+def wait_for(cmd: list[str], **kwargs) -> int:
+    """Run the app; Ctrl+C / Ctrl+\\ reach it directly (same terminal) and it
+    quits on its own, so the launcher only keeps waiting, without a traceback."""
+    proc = subprocess.Popen(cmd, **kwargs)
+    while True:
+        try:
+            return proc.wait()
+        except KeyboardInterrupt:
+            continue
+
+
+if __name__ == "__main__":
+    sys.exit(main())

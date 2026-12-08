@@ -1,0 +1,24 @@
+# SpotiShortcut shortcuts.
+#
+# The app creates config.yaml from this file in its data folder and keeps it
+# up to date when you edit shortcuts in the window. You can also edit it by
+# hand: changes apply within a few seconds, in the window and in --cli mode.
+#
+# Each shortcut has an action, a hotkey and, for playlist actions, a playlist id.
+#   actions:  addToPlaylist, removeFromPlaylist, addToLiked, removeFromLiked,
+#             toggleShuffle, toggleLoop, pause, showWindow, close
+#   hotkey:   keys joined by "+", special keys in angle brackets,
+#             e.g. <ctrl_l>+<alt_l>+l, <f9>, <media_play_pause>
+#   playlist: the id after /playlist/ in the playlist's share link
+#
+# Example:
+#   shortcuts:
+#     - action: addToPlaylist
+#       hotkey: <ctrl_l>+<f1>
+#       playlist: 37i9dQZF1DXcBWIGoYBM5M
+#     - action: addToLiked
+#       hotkey: <ctrl_l>+<alt_l>+l
+#     - action: pause
+#       hotkey: <pause>
+
+shortcuts: []
