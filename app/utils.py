@@ -6,6 +6,7 @@ import re
 SCOPES=" ".join([
 	"user-library-read", "user-library-modify",
 	"user-read-currently-playing", "user-read-playback-state", "user-modify-playback-state",
+	"user-read-recently-played",
 	"playlist-read-private", "playlist-read-collaborative",
 	"playlist-modify-public", "playlist-modify-private",
 ])

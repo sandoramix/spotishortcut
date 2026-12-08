@@ -8,7 +8,11 @@ from spotipy import Spotify
 from spotipy.exceptions import SpotifyException
 
 from app.db import Database, Playlist, Track
+from app.db.database import now_iso
 from app.spotify_api import SpotifyApi
+
+LIKED_MARKER = "liked_marker"
+LIKED_SYNCED_AT = "liked_synced_at"
 
 
 @dataclass
@@ -56,6 +60,7 @@ class LibrarySync:
                 self._store(Playlist.from_api(remote))
                 result.fetched += 1
             result.removed = self.db.delete_playlists_except(p["id"] for p in owned)
+            self.sync_liked()
             self.db.prune_orphans()
         return result
 
@@ -84,7 +89,25 @@ class LibrarySync:
         thread.start()
         return thread
 
+    def sync_liked(self, force: bool = False) -> bool:
+        """Re-read Liked Songs if they changed since last time. True if read."""
+        marker = self.api.liked_marker()
+        if not force and self.db.get_cache_state(LIKED_MARKER) == marker:
+            return False
+        items = [(added_at, t) for added_at, t in
+                 ((a, Track.from_api(raw)) for a, raw in self.api.liked_songs()) if t]
+        self.db.replace_liked(items)
+        self.db.set_cache_state(LIKED_MARKER, marker)
+        self.db.set_cache_state(LIKED_SYNCED_AT, now_iso())
+        return True
+
     def _store(self, playlist: Playlist) -> None:
-        tracks = [t for t in (Track.from_api(raw) for raw in self.api.playlist_items(playlist.id)) if t]
-        self.db.replace_playlist(playlist, tracks)
+        tracks, added = [], {}
+        for added_at, raw in self.api.playlist_items(playlist.id):
+            track = Track.from_api(raw)
+            if track:
+                tracks.append(track)
+                if added_at:
+                    added.setdefault(track.id, added_at)
+        self.db.replace_playlist(playlist, tracks, added)
 

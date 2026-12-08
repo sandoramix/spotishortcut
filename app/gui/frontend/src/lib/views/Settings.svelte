@@ -6,6 +6,10 @@
   import FolderOpenIcon from "@lucide/svelte/icons/folder-open";
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import PowerIcon from "@lucide/svelte/icons/power";
+  import FileArchiveIcon from "@lucide/svelte/icons/file-archive";
+  import FolderIcon from "@lucide/svelte/icons/folder";
+  import LoaderIcon from "@lucide/svelte/icons/loader-circle";
+  import { longDate } from "$lib/format";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import LanguagePicker from "$lib/components/LanguagePicker.svelte";
   import { Button } from "$lib/components/ui/button";
@@ -48,6 +52,19 @@
   }));
   const userFolder = $derived(settings.data?.data_locations.find((l) => l.id === "user"));
   const appFolder = $derived(settings.data?.data_locations.find((l) => l.id === "app"));
+
+  // Listening history: import Spotify's data export, or forget it all.
+  const library = createQuery(() => queries.libraryInfo());
+  const history = $derived(library.data?.history);
+  const importHistory = createMutation(() => ({
+    mutationFn: api.history_import,
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.playlists }),
+  }));
+  let clearOpen = $state(false);
+  const clearHistory = createMutation(() => ({
+    mutationFn: api.history_clear,
+    onSuccess: () => { importHistory.reset(); client.invalidateQueries({ queryKey: keys.playlists }); },
+  }));
 
   // Updates: background check toggle, a manual check, install when downloaded.
   const autoUpdate = createMutation(() => ({
@@ -144,6 +161,50 @@
       {/if}
     </Card.Footer>
   </Card.Root>
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>{t("history_title")}</Card.Title>
+      <Card.Description>{t("history_description")}</Card.Description>
+    </Card.Header>
+    <Card.Content class="space-y-3 text-sm">
+      {#if history}
+        <p class="font-medium">
+          {history.plays
+            ? t("history_summary", { plays: history.plays.toLocaleString(i18n.locale), tracks: history.tracks.toLocaleString(i18n.locale),
+                first: longDate(history.first), last: longDate(history.last) })
+            : t("history_empty")}
+        </p>
+        {#if history.recording_error}
+          <p class="text-xs text-destructive">{t("history_recording_error", { error: history.recording_error })}</p>
+        {/if}
+      {/if}
+      {#if importHistory.data}
+        {@const r = importHistory.data}
+        <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <p>{t("history_imported", { added: r.added, plays: r.plays, files: r.files })}</p>
+          {#if r.short || r.unmatched}
+            <p class="text-xs text-muted-foreground">{t("history_imported_extra", { short: r.short, unmatched: r.unmatched })}</p>
+          {/if}
+        </div>
+      {/if}
+      <p class="text-xs text-muted-foreground">{t("history_how")}</p>
+    </Card.Content>
+    <Card.Footer class="gap-2">
+      <Button variant="secondary" size="sm" disabled={importHistory.isPending} onclick={() => importHistory.mutate("zip")}>
+        {#if importHistory.isPending}<LoaderIcon class="animate-spin" />{:else}<FileArchiveIcon />{/if} {t("history_import_zip")}
+      </Button>
+      <Button variant="ghost" size="sm" disabled={importHistory.isPending} onclick={() => importHistory.mutate("folder")}>
+        <FolderIcon /> {t("history_import_folder")}
+      </Button>
+      {#if history?.plays}
+        <Button variant="ghost" size="sm" class="ml-auto text-destructive" onclick={() => (clearOpen = true)}>{t("history_clear")}</Button>
+      {/if}
+    </Card.Footer>
+  </Card.Root>
+
+  <ConfirmDialog bind:open={clearOpen} title={t("history_clear_title")} description={t("history_clear_description")}
+    confirmLabel={t("history_clear")} onConfirm={() => clearHistory.mutate()} />
 
   <Card.Root>
     <Card.Header>

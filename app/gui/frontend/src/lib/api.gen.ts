@@ -106,6 +106,8 @@ export type Code =
   | "bulk_removed"
   | "library_busy"
   | "update_ready"
+  | "history_imported"
+  | "history_not_found"
   | "update_failed"
   | "data_folder_in_use"
   | "data_move_busy"
@@ -123,6 +125,36 @@ export interface Device {
   id: string;
   name: string;
   type: string;
+}
+
+export interface HistoryImport {
+  files: number;
+  plays: number;
+  added: number;
+  short: number;
+  unmatched: number;
+  first: string | null;
+  last: string | null;
+}
+
+export interface HistoryInfo {
+  plays: number;
+  tracks: number;
+  first: string | null;
+  last: string | null;
+  recording_error: string | null;
+}
+
+export interface LibraryInfo {
+  liked_count: number | null;
+  history: HistoryInfo;
+}
+
+export interface LibraryTrack {
+  track: Track;
+  added_at: string | null;
+  last_played: string | null;
+  plays: number;
 }
 
 export interface LikedGroupPreview {
@@ -248,6 +280,11 @@ export interface Track {
   popularity: number | null;
 }
 
+export interface TracksAdded {
+  added: number;
+  target: string;
+}
+
 export interface UpdateCheck {
   latest: string | null;
   ready: string | null;
@@ -285,7 +322,19 @@ export const api = {
   cancel_record: () => call<void>("cancel_record", []),
   set_paused: (paused: boolean) => call<void>("set_paused", [paused]),
   playlists: () => call<PlaylistSummary[]>("playlists", []),
-  playlist_tracks: (playlist_id: string) => call<Track[]>("playlist_tracks", [playlist_id]),
+  library_info: () => call<LibraryInfo>("library_info", []),
+  /** Songs of a playlist, or of Liked Songs (source "liked"), with when each was added and last played. */
+  library_tracks: (source: string) => call<LibraryTrack[]>("library_tracks", [source]),
+  /** Play these songs (at most PLAY_LIMIT) on the active device. */
+  tracks_play: (track_ids: string[]) => call<number>("tracks_play", [track_ids]),
+  /** Add songs to a playlist or Liked Songs ("liked"); with a name, to a new playlist instead. */
+  tracks_add: (track_ids: string[], target: string, new_playlist_name: string | null) => call<TracksAdded>("tracks_add", [track_ids, target, new_playlist_name]),
+  /** Remove songs from a playlist, or unlike them (source "liked"). */
+  tracks_remove: (source: string, track_ids: string[]) => call<number>("tracks_remove", [source, track_ids]),
+  /** Pick Spotify's data export (the zip, or its unpacked folder) and add its plays to the listening history. None: nothing picked. */
+  history_import: (kind: "zip" | "folder") => call<HistoryImport | null>("history_import", [kind]),
+  /** Forget the whole listening history. */
+  history_clear: () => call<void>("history_clear", []),
   set_playlist_visible: (playlist_id: string, visible: boolean) => call<void>("set_playlist_visible", [playlist_id, visible]),
   sync_now: () => call<boolean>("sync_now", []),
   /** Add every song of a playlist to `target` ("liked" for Liked Songs, or a playlist id), or remove them all from it; removing from the playlist itself empties it. Returns how many songs changed. */

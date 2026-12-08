@@ -11,6 +11,7 @@
 - Nothing playing? Start Spotify or resume on another device from the app
 - Runs in the system tray, so hotkeys keep working with the window closed
 - Optional start at login (Settings), straight to the tray
+- Listening history: import your Spotify data export and keep recording recent plays, then sort and filter any playlist or Liked Songs by last played, added date or play count, and play, move, remove or unlike the songs you pick (e.g. everything not played in a year)
 - Updates itself from GitHub releases: downloads in the background, installs when you restart
 
 ---

@@ -75,6 +75,8 @@ class Code(str, Enum):
     BULK_REMOVED = "bulk_removed"
     LIBRARY_BUSY = "library_busy"
     UPDATE_READY = "update_ready"
+    HISTORY_IMPORTED = "history_imported"
+    HISTORY_NOT_FOUND = "history_not_found"
     UPDATE_FAILED = "update_failed"
     DATA_FOLDER_IN_USE = "data_folder_in_use"
     DATA_MOVE_BUSY = "data_move_busy"
@@ -96,7 +98,7 @@ ENGLISH: dict[Code, str] = {
     Code.SYNC_STARTED: "Syncing library in background...",
     Code.SYNC_DONE: "Library synced: {updated} updated, {unchanged} unchanged, {removed} removed",
     Code.SYNC_FAILED: "Library sync failed: {error}",
-    Code.DATABASE_RECREATED: "Data file was unreadable ({error}) and has been recreated",
+    Code.DATABASE_RECREATED: "Data file was unreadable ({error}): started a new one, the old one is kept as {backup}",
     Code.NO_PLAYBACK: "No active playback: start Spotify on a device first",
     Code.NOTHING_PLAYING: "No song is playing",
     Code.REPEAT_OFF: "Repeat off",
@@ -141,6 +143,8 @@ ENGLISH: dict[Code, str] = {
     Code.LIKED_PLAYLISTS_DONE: "Liked Songs sorted: {created} playlists created, {updated} updated, {added} songs added",
     Code.BULK_ADDED: "Added {count} songs to {target}",
     Code.BULK_REMOVED: "Removed {count} songs from {target}",
+    Code.HISTORY_IMPORTED: "Listening history: {added} new plays imported ({plays} found)",
+    Code.HISTORY_NOT_FOUND: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder.",
     Code.UPDATE_READY: "SpotiShortcut {version} is ready: restart to update",
     Code.UPDATE_FAILED: "Update failed: {error}",
     Code.LIBRARY_BUSY: "Another library change is still running: wait for it to finish",

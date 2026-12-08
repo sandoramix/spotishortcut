@@ -39,12 +39,12 @@ class SpotifyApi:
 
     # ── playlists ───────────────────────────────────────────────────────────
 
-    def playlist_items(self, playlist_id: str) -> Iterator[dict[str, Any]]:
-        """Raw track objects of a playlist (own or collaborative only)."""
+    def playlist_items(self, playlist_id: str) -> Iterator[tuple[Optional[str], dict[str, Any]]]:
+        """(ISO added_at or None, raw track) of a playlist (own or collaborative only)."""
         for item in _pages(self.session, self.session._get(f"playlists/{playlist_id}/items", limit=50)):
             track = item.get("item") or item.get("track")
             if track:
-                yield track
+                yield item.get("added_at"), track
 
     def add_to_playlist(self, playlist_id: str, track_ids: Iterable[str]) -> None:
         """Append tracks, in the given order."""
@@ -68,6 +68,23 @@ class SpotifyApi:
             track = item.get("track") or item.get("item")
             if track and item.get("added_at"):
                 yield item["added_at"], track
+
+    def liked_marker(self) -> str:
+        """Changes whenever Liked Songs gain or lose a song (count + newest)."""
+        page = self.session._get("me/tracks", limit=1)
+        newest = (page.get("items") or [{}])[0]
+        return f"{page.get('total')}|{newest.get('added_at')}|{(newest.get('track') or {}).get('id')}"
+
+    # ── listening ───────────────────────────────────────────────────────────
+
+    def recently_played(self) -> list[tuple[str, dict[str, Any]]]:
+        """The last 50 plays: (ISO played_at, raw track), newest first."""
+        page = self.session._get("me/player/recently-played", limit=50)
+        return [(i["played_at"], i["track"]) for i in page.get("items") or [] if i.get("played_at") and i.get("track")]
+
+    def play_tracks(self, track_ids: list[str]) -> None:
+        """Replace the queue with these songs and play them (active device)."""
+        self.session.start_playback(uris=[track_uri(t) for t in track_ids])
 
     def liked_contains(self, track_ids: list[str]) -> list[bool]:
         result: list[bool] = []

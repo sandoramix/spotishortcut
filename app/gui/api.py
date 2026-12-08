@@ -17,6 +17,10 @@ import sys
 import threading
 import time
 import webbrowser
+from datetime import datetime, timezone
+from pathlib import Path
+
+from spotipy.exceptions import SpotifyException
 from typing import TYPE_CHECKING, Any, Callable, Optional, get_type_hints
 
 from pydantic import TypeAdapter, ValidationError, validate_call
@@ -27,11 +31,13 @@ from app import liked_playlists, shortcuts as sc, updater
 from app.version import __version__
 from app.library_tools import LIKED
 from app.db import Shortcut, Track
-from app.events import ActivityEvent
+from app.events import ActivityEvent, log
 from app.gui import native
 from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, NowPlaying, NowPlayingPlaylist, PlaybackCommand, PlaylistRef,
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
-                            ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult)
+                            ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult,
+                            HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded)
+from app import history
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
 
@@ -44,11 +50,16 @@ LIKED_OPTIONS = "liked_playlists_options"  # setting: last used LikedOptions (JS
 _LIKED_TTL = 20.0  # seconds before re-asking Spotify whether a track is liked
 
 
+PLAY_LIMIT = 100  # songs per "play these" (Spotify's queue takes a list of uris)
+
+
+def _iso(seconds: Optional[int]) -> Optional[str]:
+    return None if seconds is None else datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 class Api:
     def __init__(self, app: "GuiApp") -> None:
         self._app = app
         self._tracks: dict[str, Track] = {}               # last seen tracks, for actions by id
-        self._liked: dict[str, tuple[bool, float]] = {}   # track id -> (liked, checked at)
         self._lock = threading.Lock()
 
     # ── helpers ─────────────────────────────────────────────────────────────
@@ -74,14 +85,7 @@ class Api:
         return track
 
     def _is_liked(self, track_id: str) -> bool:
-        with self._lock:
-            cached = self._liked.get(track_id)
-        if cached and time.monotonic() - cached[1] < _LIKED_TTL:
-            return cached[0]
-        liked = self._spotify().is_liked(track_id)
-        with self._lock:
-            self._liked[track_id] = (liked, time.monotonic())
-        return liked
+        return self._spotify().is_liked(track_id, max_age=_LIKED_TTL)
 
     # ── app state & setup ───────────────────────────────────────────────────
 
@@ -182,10 +186,7 @@ class Api:
         return result
 
     def set_liked(self, track_id: str, liked: bool) -> bool:
-        changed = self._spotify().set_liked(liked, self._track(track_id))
-        with self._lock:
-            self._liked[track_id] = (liked, time.monotonic())
-        return changed
+        return self._spotify().set_liked(liked, self._track(track_id))
 
     def set_in_playlist(self, track_id: str, playlist_id: str, present: bool) -> bool:
         return self._spotify().set_in_playlist(playlist_id, present, self._track(track_id))
@@ -271,11 +272,78 @@ class Api:
             for p in db.list_playlists()
         ]
 
-    def playlist_tracks(self, playlist_id: str) -> list[Track]:
-        tracks = self._spotify().db.playlist_tracks(playlist_id)
+    # ── library with listening history ──────────────────────────────────────
+
+    def library_info(self) -> LibraryInfo:
+        sp = self._spotify()
+        summary = sp.db.history_summary()
+        return LibraryInfo(
+            liked_count=sp.db.liked_count() if sp.tools.liked_loaded_at() else None,
+            history=HistoryInfo(plays=summary.plays, tracks=summary.tracks, first=_iso(summary.first),
+                                last=_iso(summary.last), recording_error=sp.history.last_error),
+        )
+
+    def library_tracks(self, source: str) -> list[LibraryTrack]:
+        """Songs of a playlist, or of Liked Songs (source "liked"), with
+        when each was added and last played."""
+        sp = self._spotify()
+        if source == LIKED:
+            sp.tools.liked()  # read once if never synced
+        entries = sp.db.library(None if source == LIKED else source)
         with self._lock:
-            self._tracks.update((t.id, t) for t in tracks)
-        return tracks
+            self._tracks.update((e.track.id, e.track) for e in entries)
+        return [LibraryTrack(track=e.track, added_at=e.added_at, last_played=_iso(e.last_played), plays=e.plays)
+                for e in entries]
+
+    def tracks_play(self, track_ids: list[str]) -> int:
+        """Play these songs (at most PLAY_LIMIT) on the active device."""
+        ids = track_ids[:PLAY_LIMIT]
+        try:
+            self._spotify().api.play_tracks(ids)
+        except SpotifyException as e:
+            if e.http_status == 404:
+                raise AppError(Code.NO_PLAYBACK)
+            raise AppError(Code.SPOTIFY_REFUSED, error=str(e.msg))
+        return len(ids)
+
+    def tracks_add(self, track_ids: list[str], target: str, new_playlist_name: Optional[str]) -> TracksAdded:
+        """Add songs to a playlist or Liked Songs ("liked"); with a name,
+        to a new playlist instead."""
+        added, name = self._spotify().tools.add_tracks(track_ids, target, new_playlist_name)
+        return TracksAdded(added=added, target=name)
+
+    def tracks_remove(self, source: str, track_ids: list[str]) -> int:
+        """Remove songs from a playlist, or unlike them (source "liked")."""
+        removed = self._spotify().tools.remove_tracks(source, track_ids)
+        return removed
+
+    def history_import(self, kind: ImportKind) -> Optional[HistoryImport]:
+        """Pick Spotify's data export (the zip, or its unpacked folder) and
+        add its plays to the listening history. None: nothing picked."""
+        import webview
+
+        db = self._spotify().db
+        window = self._app.window
+        if window is None:
+            return None
+        if kind == "zip":
+            picked = window.create_file_dialog(webview.FileDialog.OPEN,
+                                               file_types=("Spotify data (*.zip;*.json)", "All files (*.*)"))
+        else:
+            picked = window.create_file_dialog(webview.FileDialog.FOLDER)
+        if not picked:
+            return None
+        path = picked[0] if isinstance(picked, (list, tuple)) else picked
+        result = history.import_export(db, Path(path))
+        if not result.files:
+            raise AppError(Code.HISTORY_NOT_FOUND)
+        log(Code.HISTORY_IMPORTED, "success", added=result.added, plays=result.plays)
+        return HistoryImport(files=result.files, plays=result.plays, added=result.added, short=result.short,
+                             unmatched=result.unmatched, first=_iso(result.first), last=_iso(result.last))
+
+    def history_clear(self) -> None:
+        """Forget the whole listening history."""
+        self._spotify().db.clear_history()
 
     def set_playlist_visible(self, playlist_id: str, visible: bool) -> None:
         self._spotify().db.set_playlist_visible(playlist_id, visible)
@@ -288,9 +356,6 @@ class Api:
         or a playlist id), or remove them all from it; removing from the
         playlist itself empties it. Returns how many songs changed."""
         changed = self._spotify().tools.bulk(playlist_id, target, add)
-        if target == LIKED:
-            with self._lock:
-                self._liked.clear()
         return changed
 
     # ── Liked Songs -> playlists by date ────────────────────────────────────
@@ -315,7 +380,7 @@ class Api:
             self._app.db.set_setting(LIKED_OPTIONS, options.model_dump_json())
         return LikedPreview(
             total=len(tools.liked()),
-            loaded_at=tools.liked_loaded_at.isoformat() if tools.liked_loaded_at else "",
+            loaded_at=tools.liked_loaded_at() or "",
             groups=[LikedGroupPreview(name=p.group.name, count=len(p.group.track_ids),
                                       first_added=p.group.first_added, last_added=p.group.last_added,
                                       playlist_id=p.existing.id if p.existing else None, new_count=p.new_count)

@@ -5,13 +5,13 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Iterator, Optional
 
 from app.db import Playlist
 from app.events import log
 from app.liked_playlists import Group, Hemisphere, Period, group_liked, parse_added_at
 from app.messages import AppError, Code
+from app.sync import LIKED_SYNCED_AT
 
 if TYPE_CHECKING:
     from app.custom_spotify import CustomSpotify
@@ -30,8 +30,6 @@ class LibraryTools:
     def __init__(self, spotify: "CustomSpotify") -> None:
         self.sp = spotify
         self._busy = threading.Lock()
-        self._liked: Optional[list[tuple[str, str]]] = None  # (added_at, track id), cached per session
-        self.liked_loaded_at: Optional[datetime] = None
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -46,10 +44,14 @@ class LibraryTools:
     # ── Liked Songs -> playlists by date ────────────────────────────────────
 
     def liked(self, reload: bool = False) -> list[tuple[str, str]]:
-        if self._liked is None or reload:
-            self._liked = [(added_at, raw["id"]) for added_at, raw in self.sp.api.liked_songs() if raw.get("id")]
-            self.liked_loaded_at = datetime.now(timezone.utc)
-        return self._liked
+        """(ISO added_at, track id), newest first. Kept in the database by
+        the library sync; `reload` reads it from Spotify now."""
+        if reload or self.liked_loaded_at() is None:
+            self.sp.sync.sync_liked(force=reload)
+        return self.sp.db.liked()
+
+    def liked_loaded_at(self) -> Optional[str]:
+        return self.sp.db.get_cache_state(LIKED_SYNCED_AT)
 
     def _own_by_name(self) -> dict[str, Playlist]:
         by_name: dict[str, Playlist] = {}
@@ -113,7 +115,9 @@ class LibraryTools:
                 liked = sp.api.liked_contains(ids) if ids else []
                 change = [t for t, is_liked in zip(ids, liked) if is_liked != add]
                 (sp.api.like if add else sp.api.unlike)(change)
-                self._liked = None  # liked dates changed: reload next time
+                sp.remember_liked(change, add)
+                if change:
+                    sp.sync.sync_liked(force=True)
                 target_name = "Liked Songs"
             else:
                 target_playlist = sp.sync.sync_playlist(target)
@@ -127,3 +131,54 @@ class LibraryTools:
                 target_name = target_playlist.name
             log(Code.BULK_ADDED if add else Code.BULK_REMOVED, "success", count=len(change), target=target_name)
             return len(change)
+
+    # ── chosen songs (from the playlist / Liked Songs views) ────────────────
+
+    def add_tracks(self, track_ids: list[str], target: str, new_name: Optional[str] = None,
+                   public: bool = False) -> tuple[int, str]:
+        """Add songs to a playlist (or LIKED), skipping those already there.
+        With `new_name`, a new playlist gets them instead. Returns (added, target name)."""
+        with self._exclusive():
+            sp = self.sp
+            if new_name:
+                playlist = sp.api.create_playlist(new_name.strip(), "Made with SpotiShortcut.", public)
+                target, name, have = playlist["id"], new_name.strip(), set()
+            elif target == LIKED:
+                liked = sp.api.liked_contains(track_ids) if track_ids else []
+                have, name = {t for t, is_liked in zip(track_ids, liked) if is_liked}, "Liked Songs"
+            else:
+                playlist = sp.sync.sync_playlist(target)
+                if playlist is None:
+                    raise AppError(Code.UNKNOWN_PLAYLIST, playlist_id=target)
+                have, name = set(sp.db.playlist_track_ids(target)), playlist.name
+            change = list(dict.fromkeys(t for t in track_ids if t not in have))
+            if change:
+                if target == LIKED:
+                    sp.api.like(change)
+                    sp.remember_liked(change, True)
+                    sp.sync.sync_liked(force=True)
+                else:
+                    sp.api.add_to_playlist(target, change)
+                    sp.sync.sync_playlist(target)
+            log(Code.BULK_ADDED, "success", count=len(change), target=name)
+            return len(change), name
+
+    def remove_tracks(self, source: str, track_ids: list[str]) -> int:
+        """Remove songs from a playlist, or unlike them (source LIKED)."""
+        with self._exclusive():
+            sp = self.sp
+            ids = list(dict.fromkeys(track_ids))
+            if source == LIKED:
+                sp.api.unlike(ids)
+                sp.remember_liked(ids, False)
+                sp.db.unlike_local(ids)
+                name = "Liked Songs"
+            else:
+                playlist = sp.db.get_playlist(source) or sp.sync.sync_playlist(source)
+                if playlist is None:
+                    raise AppError(Code.UNKNOWN_PLAYLIST, playlist_id=source)
+                sp.api.remove_from_playlist(source, ids)
+                sp.sync.sync_playlist(source)
+                name = playlist.name
+            log(Code.BULK_REMOVED, "success", count=len(ids), target=name)
+            return len(ids)

@@ -1,48 +1,88 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { toast } from "svelte-sonner";
+  import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
+  import ArrowUpIcon from "@lucide/svelte/icons/arrow-up";
   import EyeIcon from "@lucide/svelte/icons/eye";
   import EyeOffIcon from "@lucide/svelte/icons/eye-off";
   import HeartIcon from "@lucide/svelte/icons/heart";
+  import HistoryIcon from "@lucide/svelte/icons/history";
   import KeyboardIcon from "@lucide/svelte/icons/keyboard";
   import ListChecksIcon from "@lucide/svelte/icons/list-checks";
+  import ListPlusIcon from "@lucide/svelte/icons/list-plus";
+  import PlayIcon from "@lucide/svelte/icons/play";
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import SearchIcon from "@lucide/svelte/icons/search";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
+  import XIcon from "@lucide/svelte/icons/x";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Cover from "$lib/components/Cover.svelte";
   import LikedPlaylistsDialog from "$lib/components/LikedPlaylistsDialog.svelte";
   import PlaylistBulkDialog from "$lib/components/PlaylistBulkDialog.svelte";
   import PlaylistHotkeys from "$lib/components/PlaylistHotkeys.svelte";
+  import TracksAddDialog from "$lib/components/TracksAddDialog.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { ScrollArea } from "$lib/components/ui/scroll-area";
-  import * as Table from "$lib/components/ui/table";
+  import * as Select from "$lib/components/ui/select";
   import * as Tooltip from "$lib/components/ui/tooltip";
-  import { api, type PlaylistSummary, type Track } from "$lib/api.gen";
-  import { duration, joinArtists } from "$lib/format";
+  import { api, type LibraryTrack, type PlaylistSummary } from "$lib/api.gen";
+  import { ago, duration, joinArtists, longDate } from "$lib/format";
   import { t } from "$lib/i18n/index.svelte";
-  import { keys, queries } from "$lib/queries";
+  import {
+    GROUPS, LIKED, UNPLAYED, groupEntries, matches, notPlayedIn, sortEntries,
+    type GroupBy, type SortKey, type Unplayed,
+  } from "$lib/library";
+  import { invalidateLibrary, keys, queries } from "$lib/queries";
+  import { ui } from "$lib/ui.svelte";
   import { cn } from "$lib/utils";
 
   const client = useQueryClient();
   const list = createQuery(() => queries.playlists());
+  const info = createQuery(() => queries.libraryInfo());
   const shortcuts = createQuery(() => queries.shortcuts());
   /** Playlists some shortcut targets (marked in the list). */
   const withHotkey = $derived(new Set((shortcuts.data?.shortcuts ?? []).map((s) => s.playlist_id).filter(Boolean)));
 
   let selectedId = $state<string | null>(null);
+  const isLiked = $derived(selectedId === LIKED);
   const selected = $derived(list.data?.find((p) => p.id === selectedId) ?? null);
-  const tracks = createQuery(() => ({ ...queries.playlistTracks(selectedId ?? ""), enabled: !!selectedId }));
+  const entries = createQuery(() => ({ ...queries.library(selectedId ?? ""), enabled: !!selectedId }));
+  const hasHistory = $derived((info.data?.history.plays ?? 0) > 0);
 
-  let filter = $state("");
-  const shown = $derived.by(() => {
-    const f = filter.toLowerCase();
-    return (tracks.data ?? [])
-      .filter((tr) => !f || tr.name.toLowerCase().includes(f) || joinArtists(tr).toLowerCase().includes(f)
-        || (tr.album?.name.toLowerCase().includes(f) ?? false))
-      .toSorted((a, b) => a.name.localeCompare(b.name));
-  });
+  // View options (kept while switching playlists).
+  let search = $state("");
+  let unplayed = $state<Unplayed>("any");
+  let groupBy = $state<GroupBy>("none");
+  let sortKey = $state<SortKey>("title");
+  let sortAsc = $state(true);
+
+  const shown = $derived(sortEntries(
+    (entries.data ?? []).filter((e) => matches(e, search) && notPlayedIn(e, unplayed)), sortKey, sortAsc));
+  const groups = $derived(groupEntries(shown, groupBy));
+
+  function sortBy(key: SortKey) {
+    if (sortKey === key) sortAsc = !sortAsc;
+    else {
+      sortKey = key;
+      sortAsc = key === "title" || key === "last_played"; // last played: oldest (or never) first
+    }
+  }
+
+  // Selection: ids of the chosen songs (only those still shown count).
+  let chosen = $state(new Set<string>());
+  const chosenShown = $derived(shown.filter((e) => chosen.has(e.track.id)).map((e) => e.track.id));
+  const allChosen = (list: LibraryTrack[]) => list.length > 0 && list.every((e) => chosen.has(e.track.id));
+  function toggle(ids: string[], on: boolean) {
+    const next = new Set(chosen);
+    for (const id of ids) on ? next.add(id) : next.delete(id);
+    chosen = next;
+  }
+  function open(id: string) {
+    selectedId = id;
+    chosen = new Set();
+  }
 
   const sync = createMutation(() => ({
     mutationFn: api.sync_now,
@@ -61,19 +101,76 @@
     onSettled: () => client.invalidateQueries({ queryKey: keys.nowPlaying }),
   }));
 
-  let toRemove = $state<Track | null>(null);
+  const play = createMutation(() => ({
+    mutationFn: (ids: string[]) => api.tracks_play(ids),
+    onSuccess: (n, ids) => toast.success(n < ids.length ? t("tracks_playing_first", { count: n }) : t("tracks_playing", { count: n })),
+  }));
+
+  let toRemove = $state<string[]>([]);
   let confirmOpen = $state(false);
   let likedOpen = $state(false);
   let bulkOpen = $state(false);
-  const removeTrack = createMutation(() => ({
-    mutationFn: (v: { playlistId: string; trackId: string }) => api.set_in_playlist(v.trackId, v.playlistId, false),
+  let addOpen = $state(false);
+  const remove = createMutation(() => ({
+    mutationFn: (v: { source: string; ids: string[] }) => api.tracks_remove(v.source, v.ids),
+    onSuccess: (n, v) => {
+      toast.success(v.source === LIKED ? t("tracks_unliked", { count: n }) : t("tracks_removed", { count: n }));
+      toggle(v.ids, false);
+    },
     onSettled: (_r, _e, v) => {
-      client.invalidateQueries({ queryKey: keys.playlistTracks(v.playlistId) });
-      client.invalidateQueries({ queryKey: keys.playlists });
-      client.invalidateQueries({ queryKey: keys.nowPlaying });
+      client.invalidateQueries({ queryKey: keys.library(v.source) });
+      client.invalidateQueries({ queryKey: keys.libraryInfo });
+      invalidateLibrary();
     },
   }));
+  function askRemove(ids: string[]) {
+    toRemove = ids;
+    confirmOpen = true;
+  }
+  const removeName = $derived(toRemove.length === 1
+    ? (entries.data?.find((e) => e.track.id === toRemove[0])?.track.name ?? "") : "");
+
+  const groupLabel = (key: string) =>
+    key === "" ? (groupBy === "added" ? t("library_group_no_date") : t("library_group_never")) : key;
+  const SORTS: { key: SortKey; label: `library_col_${SortKey}`; class: string }[] = [
+    { key: "added", label: "library_col_added", class: "w-28" },
+    { key: "last_played", label: "library_col_last_played", class: "w-28" },
+    { key: "plays", label: "library_col_plays", class: "w-14 text-right" },
+    { key: "length", label: "library_col_length", class: "w-14 text-right" },
+  ];
 </script>
+
+{#snippet sortHeader(key: SortKey, label: string, cls: string)}
+  <th class={cn("h-9 px-2 font-medium whitespace-nowrap", cls)}>
+    <button class={cn("inline-flex items-center gap-1 hover:text-foreground", sortKey === key && "text-foreground")}
+      onclick={() => sortBy(key)}>
+      {label}
+      {#if sortKey === key}{#if sortAsc}<ArrowUpIcon class="size-3" />{:else}<ArrowDownIcon class="size-3" />{/if}{/if}
+    </button>
+  </th>
+{/snippet}
+
+{#snippet listItem(id: string, name: string, count: number | null, cover: Snippet)}
+  <div role="button" tabindex="0"
+    class={cn("flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 pr-10 text-left transition-colors hover:bg-accent",
+      id === selectedId && "bg-accent")}
+    onclick={() => open(id)} onkeydown={(e) => e.key === "Enter" && open(id)}>
+    {@render cover()}
+    <div class="min-w-0 flex-1">
+      <div class="truncate text-sm">{name}</div>
+      <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {count === null ? "…" : t("playlists_song_count", { count })}
+        {#if withHotkey.has(id)}<KeyboardIcon class="size-3 text-primary" aria-label={t("playlists_has_hotkey")} />{/if}
+      </div>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet likedCover(cls = "size-9")}
+  <span class={cn("grid shrink-0 place-items-center rounded-md bg-linear-to-br from-indigo-500 to-primary text-white", cls)}>
+    <HeartIcon class="size-1/2 fill-current" />
+  </span>
+{/snippet}
 
 <div class="flex h-full">
   <div class="flex w-72 shrink-0 flex-col border-r bg-sidebar">
@@ -91,29 +188,17 @@
     </div>
     <ScrollArea class="min-h-0 flex-1">
       <div class="space-y-0.5 px-2 pb-4">
+        {#snippet likedSmall()}{@render likedCover()}{/snippet}
+        {@render listItem(LIKED, t("bulk_liked"), info.data?.liked_count ?? null, likedSmall)}
         {#each list.data ?? [] as p (p.id)}
-          <div
-            role="button"
-            tabindex="0"
-            class={cn(
-              "flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-accent",
-              p.id === selectedId && "bg-accent",
-            )}
-            onclick={() => { selectedId = p.id; filter = ""; }}
-            onkeydown={(e) => e.key === "Enter" && (selectedId = p.id)}
-          >
-            <Cover src={p.image_url} class="size-9" />
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-sm">{p.name}</div>
-              <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                {t("playlists_song_count", { count: p.track_count })}
-                {#if withHotkey.has(p.id)}<KeyboardIcon class="size-3 text-primary" aria-label={t("playlists_has_hotkey")} />{/if}
-              </div>
-            </div>
+          <div class="group/item relative">
+            {#snippet cover()}<Cover src={p.image_url} class="size-9" />{/snippet}
+            {@render listItem(p.id, p.name, p.track_count, cover)}
             <Tooltip.Root>
               <Tooltip.Trigger>
                 {#snippet child({ props })}
-                  <Button {...props} variant="ghost" size="icon-xs" class={cn(!p.visible && "opacity-40")}
+                  <Button {...props} variant="ghost" size="icon-xs"
+                    class={cn("absolute top-1/2 right-2 -translate-y-1/2", !p.visible && "opacity-40")}
                     aria-label={p.visible ? t("playlists_hide") : t("playlists_show")}
                     onclick={(e: MouseEvent) => { e.stopPropagation(); setVisible.mutate(p); }}>
                     {#if p.visible}<EyeIcon />{:else}<EyeOffIcon />{/if}
@@ -130,74 +215,146 @@
     </ScrollArea>
   </div>
 
-  <div class="min-w-0 flex-1 overflow-y-auto p-6">
-    {#if !selected}
+  <div class="relative flex min-w-0 flex-1 flex-col">
+    {#if !selected && !isLiked}
       <div class="grid h-full place-items-center text-sm text-muted-foreground">{t("playlists_pick")}</div>
     {:else}
-      <div class="space-y-4">
+      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-6 pb-20">
         <div class="flex items-end gap-5">
-          <Cover src={selected.image_url} class="size-28 rounded-xl shadow-xl" />
+          {#if isLiked}{@render likedCover("size-28 rounded-xl shadow-xl")}
+          {:else}<Cover src={selected?.image_url} class="size-28 rounded-xl shadow-xl" />{/if}
           <div class="min-w-0 flex-1">
-            <h2 class="selectable truncate text-3xl font-semibold tracking-tight">{selected.name}</h2>
-            <p class="text-sm text-muted-foreground">{t("playlists_song_count", { count: selected.track_count })}</p>
+            <h2 class="selectable truncate text-3xl font-semibold tracking-tight">{isLiked ? t("bulk_liked") : selected?.name}</h2>
+            <p class="text-sm text-muted-foreground">
+              {t("playlists_song_count", { count: entries.data?.length ?? (isLiked ? 0 : selected?.track_count ?? 0) })}
+            </p>
           </div>
-          <Button variant="secondary" size="sm" class="shrink-0" onclick={() => (bulkOpen = true)}>
-            <ListChecksIcon /> {t("playlists_bulk")}
-          </Button>
+          {#if selected}
+            <Button variant="secondary" size="sm" class="shrink-0" onclick={() => (bulkOpen = true)}>
+              <ListChecksIcon /> {t("playlists_bulk")}
+            </Button>
+          {/if}
         </div>
-        <PlaylistHotkeys playlistId={selected.id} />
-        <div class="relative w-72">
-          <SearchIcon class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input bind:value={filter} type="search" placeholder={t("playlists_filter_tracks")} class="pl-8" />
+        {#if selected}<PlaylistHotkeys playlistId={selected.id} />{/if}
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative w-60">
+            <SearchIcon class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input bind:value={search} type="search" placeholder={t("playlists_filter_tracks")} class="pl-8" />
+          </div>
+          <Select.Root type="single" bind:value={unplayed}>
+            <Select.Trigger class="w-48" aria-label={t("library_unplayed_label")}>
+              <HistoryIcon class="size-4 opacity-70" /> {t(`library_unplayed_${unplayed}`)}
+            </Select.Trigger>
+            <Select.Content>
+              {#each UNPLAYED as u (u)}<Select.Item value={u} label={t(`library_unplayed_${u}`)} />{/each}
+            </Select.Content>
+          </Select.Root>
+          <Select.Root type="single" bind:value={groupBy}>
+            <Select.Trigger class="w-44" aria-label={t("library_group_label")}>{t(`library_group_${groupBy}`)}</Select.Trigger>
+            <Select.Content>
+              {#each GROUPS as g (g)}<Select.Item value={g} label={t(`library_group_${g}`)} />{/each}
+            </Select.Content>
+          </Select.Root>
         </div>
-        <Table.Root>
-          <Table.Header>
-            <Table.Row>
-              <Table.Head>{t("tracks_col_title")}</Table.Head>
-              <Table.Head>{t("tracks_col_album")}</Table.Head>
-              <Table.Head class="text-right">{t("tracks_col_length")}</Table.Head>
-              <Table.Head class="w-12"></Table.Head>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {#each shown as track (track.id)}
-              <Table.Row class="group">
-                <Table.Cell class="w-1/2 max-w-0">
-                  <div class="flex items-center gap-3">
-                    <Cover src={track.album?.image_url} class="size-9" />
-                    <div class="min-w-0">
-                      <div class="truncate">{track.name}</div>
-                      <div class="truncate text-xs text-muted-foreground">{joinArtists(track)}</div>
+
+        {#if info.data && !hasHistory}
+          <div class="flex items-center gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+            <HistoryIcon class="size-4 shrink-0" />
+            <span class="flex-1">{t("library_no_history")}</span>
+            <Button variant="ghost" size="sm" onclick={() => (ui.tab = "settings")}>{t("library_no_history_action")}</Button>
+          </div>
+        {/if}
+
+        <table class="w-full table-fixed text-sm">
+          <thead class="border-b text-left text-xs text-muted-foreground">
+            <tr>
+              <th class="w-8 px-2">
+                <input type="checkbox" class="size-4 accent-primary" aria-label={t("library_select_all")}
+                  checked={allChosen(shown)} onchange={(e) => toggle(shown.map((x) => x.track.id), e.currentTarget.checked)} />
+              </th>
+              {@render sortHeader("title", t("library_col_title"), "")}
+              {#each SORTS as s (s.key)}{@render sortHeader(s.key, t(s.label), s.class)}{/each}
+              <th class="w-10"></th>
+            </tr>
+          </thead>
+          {#each groups as g (g.key)}
+            <tbody>
+              {#if groupBy !== "none"}
+                <tr class="bg-muted/40">
+                  <td class="px-2 py-1.5">
+                    <input type="checkbox" class="size-4 accent-primary" aria-label={t("library_select_group")}
+                      checked={allChosen(g.entries)} onchange={(e) => toggle(g.entries.map((x) => x.track.id), e.currentTarget.checked)} />
+                  </td>
+                  <td colspan="6" class="px-2 py-1.5 font-medium">
+                    {groupLabel(g.key)} <span class="font-normal text-muted-foreground">· {t("playlists_song_count", { count: g.entries.length })}</span>
+                  </td>
+                </tr>
+              {/if}
+              {#each g.entries as e (e.track.id)}
+                {@const on = chosen.has(e.track.id)}
+                <tr class={cn("group border-b border-border/50 hover:bg-accent/40", on && "bg-primary/10 hover:bg-primary/15")}>
+                  <td class="px-2"><input type="checkbox" class="size-4 accent-primary" checked={on}
+                    aria-label={e.track.name} onchange={(ev) => toggle([e.track.id], ev.currentTarget.checked)} /></td>
+                  <td class="py-1.5 pr-2">
+                    <div class="flex items-center gap-3">
+                      <Cover src={e.track.album?.image_url} class="size-9" />
+                      <div class="min-w-0">
+                        <div class="truncate">{e.track.name}</div>
+                        <div class="truncate text-xs text-muted-foreground">{joinArtists(e.track)}</div>
+                      </div>
                     </div>
-                  </div>
-                </Table.Cell>
-                <Table.Cell class="max-w-0 truncate text-muted-foreground">{track.album?.name ?? ""}</Table.Cell>
-                <Table.Cell class="text-right text-muted-foreground tabular-nums">{duration(track.duration_ms)}</Table.Cell>
-                <Table.Cell>
-                  <Button variant="ghost" size="icon-xs" aria-label={t("tracks_remove")}
-                    class="text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                    onclick={() => { toRemove = track; confirmOpen = true; }}>
-                    <TrashIcon />
-                  </Button>
-                </Table.Cell>
-              </Table.Row>
-            {/each}
-          </Table.Body>
-        </Table.Root>
+                  </td>
+                  <td class="truncate px-2 text-muted-foreground" title={longDate(e.added_at)}>{ago(e.added_at)}</td>
+                  <td class="truncate px-2 text-muted-foreground" title={longDate(e.last_played)}>
+                    {e.last_played ? ago(e.last_played) : hasHistory ? t("library_never") : ""}
+                  </td>
+                  <td class="px-2 text-right text-muted-foreground tabular-nums">{hasHistory ? e.plays : ""}</td>
+                  <td class="px-2 text-right text-muted-foreground tabular-nums">{duration(e.track.duration_ms)}</td>
+                  <td class="px-1">
+                    <Button variant="ghost" size="icon-xs" aria-label={isLiked ? t("tracks_unlike") : t("tracks_remove")}
+                      class="text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      onclick={() => askRemove([e.track.id])}>
+                      <TrashIcon />
+                    </Button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          {/each}
+        </table>
+        {#if entries.data && !shown.length}
+          <p class="py-6 text-center text-sm text-muted-foreground">{t("library_nothing_matches")}</p>
+        {/if}
       </div>
+
+      {#if chosenShown.length}
+        <div class="absolute inset-x-6 bottom-4 flex items-center gap-2 rounded-xl border bg-popover/95 p-2 pl-4 shadow-2xl backdrop-blur">
+          <span class="flex-1 text-sm font-medium">{t("library_selected", { count: chosenShown.length })}</span>
+          <Button size="sm" disabled={play.isPending} onclick={() => play.mutate(chosenShown)}><PlayIcon /> {t("library_play")}</Button>
+          <Button size="sm" variant="secondary" onclick={() => (addOpen = true)}><ListPlusIcon /> {t("library_add_to")}</Button>
+          <Button size="sm" variant="destructive" disabled={remove.isPending} onclick={() => askRemove(chosenShown)}>
+            <TrashIcon /> {isLiked ? t("library_unlike") : t("library_remove")}
+          </Button>
+          <Button size="icon-sm" variant="ghost" aria-label={t("library_clear_selection")} onclick={() => (chosen = new Set())}><XIcon /></Button>
+        </div>
+      {/if}
     {/if}
   </div>
 </div>
 
 <LikedPlaylistsDialog bind:open={likedOpen} />
 {#if selected}<PlaylistBulkDialog bind:open={bulkOpen} playlist={selected} />{/if}
+{#if selectedId}
+  <TracksAddDialog bind:open={addOpen} trackIds={chosenShown} source={selectedId} onDone={() => (chosen = new Set())} />
+{/if}
 
 <ConfirmDialog
   bind:open={confirmOpen}
-  title={t("tracks_remove_title")}
-  description={toRemove && selected
-    ? t("tracks_remove_description", { track: toRemove.name, artists: toRemove.artists.map((a) => a.name), playlist: selected.name })
-    : ""}
-  confirmLabel={t("common_remove")}
-  onConfirm={() => toRemove && selected && removeTrack.mutate({ playlistId: selected.id, trackId: toRemove.id })}
+  title={isLiked ? t("tracks_unlike_title", { count: toRemove.length }) : t("tracks_remove_title", { count: toRemove.length })}
+  description={isLiked
+    ? t("tracks_unlike_description", { count: toRemove.length, track: removeName })
+    : t("tracks_remove_many_description", { count: toRemove.length, track: removeName, playlist: selected?.name ?? "" })}
+  confirmLabel={isLiked ? t("library_unlike") : t("common_remove")}
+  onConfirm={() => selectedId && remove.mutate({ source: selectedId, ids: toRemove })}
 />

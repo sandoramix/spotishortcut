@@ -45,3 +45,17 @@ export function keyLabel(key: string): string {
 export const hotkeyText = (hotkey: string) => hotkeyParts(hotkey).map(keyLabel).join(" + ");
 
 export const CLIENT_ID_RE = /^[0-9a-fA-F]{32}$/;
+
+/** "3 months ago", "last year", ... for an ISO time. */
+export function ago(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "";
+  const days = Math.round((Date.parse(iso) - now) / 86_400_000);
+  const rtf = new Intl.RelativeTimeFormat(i18n.locale, { numeric: "auto" });
+  if (Math.abs(days) < 30) return rtf.format(days, "day");
+  if (Math.abs(days) < 365) return rtf.format(Math.round(days / 30.44), "month");
+  return rtf.format(Math.round(days / 365.25), "year");
+}
+
+/** Full date for tooltips. */
+export const longDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString(i18n.locale, { year: "numeric", month: "long", day: "numeric" }) : "";

@@ -32,8 +32,9 @@
   const apply = createMutation(() => ({
     mutationFn: () => api.playlist_bulk(playlist.id, target, add),
     onSuccess: () => {
-      client.invalidateQueries({ queryKey: keys.playlistTracks(playlist.id) });
-      if (target !== LIKED) client.invalidateQueries({ queryKey: keys.playlistTracks(target) });
+      client.invalidateQueries({ queryKey: keys.library(playlist.id) });
+      if (target !== LIKED) client.invalidateQueries({ queryKey: keys.library(target) });
+      client.invalidateQueries({ queryKey: keys.libraryInfo });
       invalidateLibrary();
       open = false;
     },

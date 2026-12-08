@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 from typing import Callable, Optional
 
 from spotipy import Spotify
@@ -12,6 +14,7 @@ from app.events import log
 from app.messages import Code
 from app.library_tools import LibraryTools
 from app.spotify_api import SpotifyApi
+from app.history import HistoryRecorder
 from app.sync import LibrarySync, SyncResult
 from app.utils import SCOPES
 
@@ -58,8 +61,12 @@ class CustomSpotify:
         self.api = SpotifyApi(self.session)  # endpoints spotipy calls on removed paths
         self.sync = LibrarySync(self.session, self.db, self.user_id)
         self.tools = LibraryTools(self)
+        self.history = HistoryRecorder(self.api, self.db)
+        self._liked_lock = threading.Lock()
+        self._liked_cache: dict[str, tuple[bool, float]] = {}  # track id -> (liked, checked at)
         self.syncing = False
         self.sync_library()
+        self.history.start()
 
     def sync_library(self, on_done: Optional[Callable[[SyncResult], None]] = None) -> bool:
         """Start a background sync. False if one is already running."""
@@ -137,8 +144,30 @@ class CustomSpotify:
 
     # ── liked songs ─────────────────────────────────────────────────────────
 
-    def is_liked(self, track_id: str) -> bool:
-        return self.api.liked_contains([track_id])[0]
+    def is_liked(self, track_id: str, max_age: float = 0.0) -> bool:
+        """Ask Spotify, or answer from the cache if it is at most `max_age` s old.
+        Every like/unlike made here updates the cache, so the GUI sees hotkey
+        changes right away."""
+        with self._liked_lock:
+            cached = self._liked_cache.get(track_id)
+        if cached and time.monotonic() - cached[1] <= max_age:
+            return cached[0]
+        liked = self.api.liked_contains([track_id])[0]
+        self.remember_liked([track_id], liked)
+        return liked
+
+    def remember_liked(self, track_ids: list[str], liked: bool) -> None:
+        with self._liked_lock:
+            for track_id in track_ids:
+                self._liked_cache[track_id] = (liked, time.monotonic())
+
+    def forget_liked(self, track_ids: Optional[list[str]] = None) -> None:
+        """Drop cached liked states (all of them by default)."""
+        with self._liked_lock:
+            if track_ids is None:
+                self._liked_cache.clear()
+            for track_id in track_ids or ():
+                self._liked_cache.pop(track_id, None)
 
     def set_liked(self, liked: bool, track: Optional[Track] = None) -> bool:
         """Make `track` (default: the playing one) liked or not.
@@ -152,6 +181,8 @@ class CustomSpotify:
                 self.api.like([track.id])
             else:
                 self.api.unlike([track.id])
+            self.db.set_liked_local(track, liked)
+            self.remember_liked([track.id], liked)
             log(Code.LIKED if liked else Code.UNLIKED, "success", **track_params(track))
         else:
             log(Code.ALREADY_LIKED if liked else Code.ALREADY_UNLIKED, **track_params(track))
@@ -205,4 +236,5 @@ class CustomSpotify:
     # ── shutdown ────────────────────────────────────────────────────────────
 
     def exit(self) -> None:
+        self.history.stop()
         self.db.close()

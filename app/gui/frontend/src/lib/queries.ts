@@ -19,21 +19,27 @@ export const keys = {
   nowPlaying: ["nowPlaying"],
   shortcuts: ["shortcuts"],
   playlists: ["playlists"],
-  playlistTracks: (id: string) => ["playlists", id, "tracks"],
+  /** Songs of a playlist or of Liked Songs ("liked"), with listening stats. */
+  library: (source: string) => ["playlists", source, "tracks"],
+  libraryInfo: ["playlists", "info"],
   settings: ["settings"],
 } as const;
 
 export const queries = {
   /** Connection status, hotkey pause, sync flag. Drives which screen shows. */
   state: () => queryOptions({ queryKey: keys.state, queryFn: api.state, refetchInterval: 1500 }),
-  /** The backend's activity log (last 200 entries). */
-  events: () => queryOptions({ queryKey: keys.events, queryFn: () => api.events(0), refetchInterval: 1000 }),
+  /** The backend's activity log (last 200 entries). Keeps polling while the
+   *  window is covered (e.g. by a game), so hotkey changes show at once. */
+  events: () => queryOptions({
+    queryKey: keys.events, queryFn: () => api.events(0), refetchInterval: 1000, refetchIntervalInBackground: true,
+  }),
   setupOptions: () => queryOptions({ queryKey: keys.setupOptions, queryFn: api.setup_options, staleTime: Infinity }),
   nowPlaying: () => queryOptions({ queryKey: keys.nowPlaying, queryFn: api.now_playing, refetchInterval: 3000 }),
   shortcuts: () => queryOptions({ queryKey: keys.shortcuts, queryFn: api.shortcuts }),
   playlists: () => queryOptions({ queryKey: keys.playlists, queryFn: api.playlists }),
-  playlistTracks: (id: string) =>
-    queryOptions({ queryKey: keys.playlistTracks(id), queryFn: () => api.playlist_tracks(id) }),
+  library: (source: string) =>
+    queryOptions({ queryKey: keys.library(source), queryFn: () => api.library_tracks(source) }),
+  libraryInfo: () => queryOptions({ queryKey: keys.libraryInfo, queryFn: api.library_info }),
   settings: () => queryOptions({ queryKey: keys.settings, queryFn: api.settings }),
 };
 

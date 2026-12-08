@@ -156,3 +156,43 @@ class UpdateCheck(BaseModel):
     latest: Optional[str]  # newer version on GitHub, None: up to date
     ready: Optional[str]  # downloaded and verified, installs on restart
     page_url: str  # release page (to download by hand)
+
+
+# ── library with listening history ──────────────────────────────────────────
+
+ImportKind = Literal["zip", "folder"]
+
+
+class LibraryTrack(BaseModel):
+    track: Track
+    added_at: Optional[str]     # ISO; None: unknown
+    last_played: Optional[str]  # ISO; None: not in the listening history
+    plays: int
+
+
+class HistoryInfo(BaseModel):
+    plays: int
+    tracks: int
+    first: Optional[str]  # ISO of the oldest / newest play
+    last: Optional[str]
+    recording_error: Optional[str]  # why "recently played" can't be read, if so
+
+
+class LibraryInfo(BaseModel):
+    liked_count: Optional[int]  # None: Liked Songs not read yet
+    history: HistoryInfo
+
+
+class HistoryImport(BaseModel):
+    files: int
+    plays: int   # plays of 30 s or more found
+    added: int   # new to the history
+    short: int   # shorter plays, skipped
+    unmatched: int  # named songs (basic export) not in the library
+    first: Optional[str]
+    last: Optional[str]
+
+
+class TracksAdded(BaseModel):
+    added: int
+    target: str  # playlist name

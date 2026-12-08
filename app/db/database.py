@@ -3,11 +3,14 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Iterable, Iterator, Optional
 
 from app.db.models import Album, Artist, Playlist, Track
-from app.db.schema import ensure_schema
+from app.db import schema
 from app.events import log
 from app.messages import Code
 
@@ -24,6 +27,32 @@ def _playlist(row: tuple) -> Playlist:
     return Playlist(*fields, visible=bool(visible))
 
 
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# Two records of one play (export and "recently played" stamp it a few
+# seconds apart) count once.
+PLAY_MATCH_SECONDS = 90
+
+
+@dataclass(frozen=True)
+class LibraryEntry:
+    """A song of a playlist or of Liked Songs, with its listening stats."""
+    track: Track
+    added_at: Optional[str]     # ISO; None: unknown
+    last_played: Optional[int]  # unix seconds; None: no play in the history
+    plays: int
+
+
+@dataclass(frozen=True)
+class HistorySummary:
+    plays: int
+    tracks: int
+    first: Optional[int]  # unix seconds
+    last: Optional[int]
+
+
 class Database:
     """Settings, the Spotify login and the song cache (shortcuts: config.yaml).
 
@@ -36,13 +65,14 @@ class Database:
         try:
             self._conn = self._open(path)
         except sqlite3.DatabaseError as e:
-            # Destructive fallback: the file is corrupt, not a database, or
-            # its schema can't be rebuilt. Nothing can be read from it anyway,
-            # so start over (setup runs again, the next sync refills the cache).
-            log(Code.DATABASE_RECREATED, "warning", error=str(e))
+            # The file is corrupt, not a database, or can't be migrated: move
+            # it aside (never delete: it may hold listening history) and start
+            # over (setup runs again, the next sync refills the cache).
+            aside = f"{path}.broken-{int(time.time())}"
+            log(Code.DATABASE_RECREATED, "warning", error=str(e), backup=aside)
             for suffix in ("", "-wal", "-shm", "-journal"):
                 try:
-                    os.remove(path + suffix)
+                    os.replace(path + suffix, aside + suffix)
                 except FileNotFoundError:
                     pass
             self._conn = self._open(path)
@@ -54,7 +84,13 @@ class Database:
         try:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA journal_mode = WAL")
-            ensure_schema(conn)
+            current = schema.version(conn)
+            if current < schema.LATEST and not schema.is_empty(conn):
+                # A copy of the file as it was, in case a migration goes wrong.
+                with sqlite3.connect(f"{path}.bak-v{current}") as backup:
+                    conn.backup(backup)
+                backup.close()
+            schema.migrate(conn)
             if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("integrity check failed")
         except BaseException:
@@ -170,7 +206,8 @@ class Database:
         """Delete tracks no playlist references, then albums/artists no
         track references."""
         with self._transaction() as conn:
-            conn.execute("DELETE FROM track WHERE id NOT IN (SELECT track_id FROM playlist_track)")
+            conn.execute("DELETE FROM track WHERE id NOT IN (SELECT track_id FROM playlist_track) "
+                         "AND id NOT IN (SELECT track_id FROM liked_track)")
             conn.execute("DELETE FROM album WHERE id NOT IN (SELECT album_id FROM track WHERE album_id IS NOT NULL)")
             conn.execute("DELETE FROM artist WHERE id NOT IN (SELECT artist_id FROM track_artist)")
 
@@ -214,9 +251,12 @@ class Database:
             (track_id,),
         )]
 
-    def replace_playlist(self, playlist: Playlist, tracks: Iterable[Track]) -> None:
-        """Store a playlist and make its track list exactly `tracks`."""
+    def replace_playlist(self, playlist: Playlist, tracks: Iterable[Track],
+                         added: Optional[dict[str, str]] = None) -> None:
+        """Store a playlist and make its track list exactly `tracks`
+        (`added`: track id -> ISO time it was added)."""
         tracks = list(tracks)
+        added = added or {}
         with self._transaction() as conn:
             conn.execute(
                 f"INSERT INTO playlist ({_PLAYLIST_COLS}) VALUES (?, ?, ?, ?, ?) "
@@ -227,8 +267,8 @@ class Database:
             self._upsert_tracks(conn, tracks)
             conn.execute("DELETE FROM playlist_track WHERE playlist_id = ?", (playlist.id,))
             conn.executemany(
-                "INSERT OR IGNORE INTO playlist_track (playlist_id, track_id) VALUES (?, ?)",
-                [(playlist.id, t.id) for t in tracks],
+                "INSERT OR IGNORE INTO playlist_track (playlist_id, track_id, added_at) VALUES (?, ?, ?)",
+                [(playlist.id, t.id, added.get(t.id)) for t in tracks],
             )
 
     def add_to_playlist(self, playlist_id: str, track: Track) -> None:
@@ -237,8 +277,8 @@ class Database:
         with self._transaction() as conn:
             self._upsert_tracks(conn, [track])
             conn.execute(
-                "INSERT OR IGNORE INTO playlist_track (playlist_id, track_id) VALUES (?, ?)",
-                (playlist_id, track.id),
+                "INSERT OR IGNORE INTO playlist_track (playlist_id, track_id, added_at) VALUES (?, ?, ?)",
+                (playlist_id, track.id, now_iso()),
             )
             conn.execute("UPDATE playlist SET snapshot_id = NULL WHERE id = ?", (playlist_id,))
 
@@ -256,3 +296,94 @@ class Database:
             stale = [(r[0],) for r in conn.execute("SELECT id FROM playlist") if r[0] not in keep]
             conn.executemany("DELETE FROM playlist WHERE id = ?", stale)
             return len(stale)
+
+    # ── Liked Songs ─────────────────────────────────────────────────────────
+
+    def replace_liked(self, items: Iterable[tuple[str, Track]]) -> None:
+        """Make Liked Songs exactly `items` ((ISO added_at, track))."""
+        items = list(items)
+        with self._transaction() as conn:
+            self._upsert_tracks(conn, [t for _, t in items])
+            conn.execute("DELETE FROM liked_track")
+            conn.executemany("INSERT OR IGNORE INTO liked_track (track_id, added_at) VALUES (?, ?)",
+                             [(t.id, added_at) for added_at, t in items])
+
+    def liked(self) -> list[tuple[str, str]]:
+        """(ISO added_at, track id), newest first."""
+        return [(r[0], r[1]) for r in self._all("SELECT added_at, track_id FROM liked_track ORDER BY added_at DESC")]
+
+    def liked_count(self) -> int:
+        return self._one("SELECT COUNT(*) FROM liked_track")[0]
+
+    def set_liked_local(self, track: Track, liked: bool) -> None:
+        """Record a like/unlike made from the app (the next sync confirms it)."""
+        with self._transaction() as conn:
+            if liked:
+                self._upsert_tracks(conn, [track])
+                conn.execute("INSERT OR IGNORE INTO liked_track (track_id, added_at) VALUES (?, ?)",
+                             (track.id, now_iso()))
+            else:
+                conn.execute("DELETE FROM liked_track WHERE track_id = ?", (track.id,))
+
+    def unlike_local(self, track_ids: Iterable[str]) -> None:
+        with self._transaction() as conn:
+            conn.executemany("DELETE FROM liked_track WHERE track_id = ?", [(t,) for t in track_ids])
+
+    def get_cache_state(self, key: str) -> Optional[str]:
+        row = self._one("SELECT value FROM cache_state WHERE key = ?", (key,))
+        return row[0] if row else None
+
+    def set_cache_state(self, key: str, value: str) -> None:
+        with self._transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO cache_state (key, value) VALUES (?, ?)", (key, value))
+
+    # ── listening history ───────────────────────────────────────────────────
+
+    def add_plays(self, plays: Iterable[tuple[str, int, Optional[int]]]) -> int:
+        """Store plays ((track id, unix seconds, ms played or None)), skipping
+        any already recorded within PLAY_MATCH_SECONDS. Returns how many were new."""
+        added = 0
+        with self._transaction() as conn:
+            for track_id, played_at, ms_played in plays:
+                if conn.execute(
+                    "SELECT 1 FROM play WHERE track_id = ? AND played_at BETWEEN ? AND ?",
+                    (track_id, played_at - PLAY_MATCH_SECONDS, played_at + PLAY_MATCH_SECONDS),
+                ).fetchone():
+                    continue
+                conn.execute("INSERT INTO play (track_id, played_at, ms_played) VALUES (?, ?, ?)",
+                             (track_id, played_at, ms_played))
+                added += 1
+        return added
+
+    def history_summary(self) -> HistorySummary:
+        plays, tracks, first, last = self._one(
+            "SELECT COUNT(*), COUNT(DISTINCT track_id), MIN(played_at), MAX(played_at) FROM play")
+        return HistorySummary(plays, tracks, first, last)
+
+    def clear_history(self) -> None:
+        with self._transaction() as conn:
+            conn.execute("DELETE FROM play")
+
+    def library(self, playlist_id: Optional[str]) -> list[LibraryEntry]:
+        """The songs of a playlist (None: of Liked Songs) with when each was
+        added, last played and how often."""
+        if playlist_id is None:
+            source, params = "SELECT track_id, added_at FROM liked_track", ()
+        else:
+            source, params = "SELECT track_id, added_at FROM playlist_track WHERE playlist_id = ?", (playlist_id,)
+        tracks = {t.id: t for t in self._load_tracks(f"t.id IN (SELECT track_id FROM ({source}))", params)}
+        rows = self._all(
+            f"SELECT s.track_id, s.added_at, MAX(p.played_at), COUNT(p.played_at) FROM ({source}) s "
+            "LEFT JOIN play p ON p.track_id = s.track_id GROUP BY s.track_id",
+            params,
+        )
+        return [LibraryEntry(tracks[tid], added_at, last, count)
+                for tid, added_at, last, count in rows if tid in tracks]
+
+    def track_lookup(self) -> dict[tuple[str, str], str]:
+        """(lowercase song name, lowercase main artist) -> track id, for
+        history files that name songs instead of giving their id."""
+        rows = self._all(
+            "SELECT t.name, ar.name, t.id FROM track t JOIN track_artist ta ON ta.track_id = t.id AND ta.position = 0 "
+            "JOIN artist ar ON ar.id = ta.artist_id")
+        return {(name.lower(), artist.lower()): tid for name, artist, tid in rows}
