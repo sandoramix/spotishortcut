@@ -116,13 +116,15 @@
   function insertToken(token: string) {
     if (options) options.template = `${options.template.trimEnd()} {${token}}`.trimStart();
   }
-  /** Change options; a template using placeholders the new split lacks is replaced by an example. */
+  /** Change options. A template still equal to the example follows the new split;
+   *  a custom one is kept unless it uses placeholders the new split lacks. */
   function change(patch: Partial<LikedOptions>) {
     if (!options) return;
     const next = { ...options, ...patch };
     if (next.split === "release" && !RELEASE_PERIODS.includes(next.period)) next.period = "year";
     const fits = [...next.template.matchAll(/\{(\w+)\}/g)].every((m) => tokens(next).includes(m[1]));
-    options = { ...next, template: fits && next.template.trim() ? next.template : example(next) };
+    const keep = fits && next.template.trim() && next.template !== example(options);
+    options = { ...next, template: keep ? next.template : example(next) };
   }
   const setPeriod = (period: LikedPeriod) => change({ period });
   const filtersActive = $derived(!!options && (options.min_songs > 1 || !!options.liked_from || !!options.liked_to));
