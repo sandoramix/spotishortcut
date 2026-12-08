@@ -52,6 +52,36 @@ def codegen() -> int:
 PYINSTALLER = "pyinstaller==6.16.0"
 
 
+def _windows_version_file(out: Path) -> Path:
+    """Version info shown in the exe's Properties (and checked by code signing):
+    product name and the version from app/version.py ("dev": 0.0.0)."""
+    text = (ROOT / "app" / "version.py").read_text()
+    version = text.split("=", 1)[1].strip().strip("\"'") if "=" in text else "dev"
+    parts = [int(p) for p in version.split(".")[:3] if p.isdigit()] if version != "dev" else []
+    nums = tuple((parts + [0, 0, 0, 0])[:4])
+    shown = version if parts else "0.0.0"
+    path = out / "version_info.txt"
+    out.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={nums}, prodvers={nums}, mask=0x3f, flags=0x0, OS=0x40004,
+                    fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('CompanyName', 'Sandoramix'),
+      StringStruct('FileDescription', 'SpotiShortcut'),
+      StringStruct('FileVersion', '{shown}'),
+      StringStruct('InternalName', 'SpotiShortcut'),
+      StringStruct('LegalCopyright', 'MIT License'),
+      StringStruct('OriginalFilename', 'SpotiShortcut.exe'),
+      StringStruct('ProductName', 'SpotiShortcut'),
+      StringStruct('ProductVersion', '{shown}')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+""", encoding="utf-8")
+    return path
+
+
 def build() -> int:
     """One executable with everything inside (UI, icons, example config):
     data files (config.yaml, database) are created next to it or in the
@@ -66,12 +96,23 @@ def build() -> int:
     subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q", PYINSTALLER])
 
     out = ROOT / "build"
-    platform = ["webview.platforms.winforms", "webview.platforms.edgechromium"] if os.name == "nt" \
-        else ["webview.platforms.gtk"]
+    mac = sys.platform == "darwin"
+    assets = ROOT / "app" / "gui" / "assets"
+    if os.name == "nt":
+        platform = ["webview.platforms.winforms", "webview.platforms.edgechromium"]
+    elif mac:
+        platform = ["webview.platforms.cocoa"]
+    else:
+        platform = ["webview.platforms.gtk"]
+    # macOS: a SpotiShortcut.app bundle (a one-file .app is deprecated), its
+    # icon converted from the PNG (needs Pillow, already a dependency).
+    packaging = ["--onedir", "--osx-bundle-identifier", "io.github.sandoramix.spotishortcut",
+                 "--icon", str(assets / "icon.png")] if mac else ["--onefile", "--icon", str(assets / "icon.ico")]
+    if os.name == "nt":
+        packaging += ["--version-file", str(_windows_version_file(out))]
     cmd = [
         str(venv_python()), "-m", "PyInstaller", str(ROOT / "main.py"),
-        "--name", "SpotiShortcut", "--onefile", "--windowed", "--noconfirm", "--clean",
-        "--icon", str(ROOT / "app" / "gui" / "assets" / "icon.ico"),
+        "--name", "SpotiShortcut", "--windowed", "--noconfirm", "--clean", *packaging,
         "--distpath", str(out / "dist"), "--workpath", str(out / "work"), "--specpath", str(out),
         # resources, at the paths app/paths.py expects inside the bundle
         "--add-data", f"{FRONTEND / 'dist'}:app/gui/frontend/dist",
@@ -82,6 +123,13 @@ def build() -> int:
         *[arg for module in platform for arg in ("--hidden-import", module)],
     ]
     code = subprocess.call(cmd, cwd=ROOT)
+    if code == 0 and mac:
+        # The release file: the bundle zipped with ditto (keeps its links and
+        # signature); the loose onedir folder next to it is not needed.
+        shutil.rmtree(out / "dist" / "SpotiShortcut", ignore_errors=True)
+        subprocess.check_call(["ditto", "-c", "-k", "--keepParent", str(out / "dist" / "SpotiShortcut.app"),
+                               str(out / "dist" / "SpotiShortcut.app.zip")])
+        shutil.rmtree(out / "dist" / "SpotiShortcut.app")
     if code == 0:
         print(f"Built: {next((out / 'dist').iterdir())}")
     return code

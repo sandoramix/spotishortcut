@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Liked Songs -> one playlist per period (by the date each song was liked).
+  // Liked Songs -> playlists, split by when a song was liked, its artist, its
+  // release date, how long ago it was played, or into fixed-size parts.
   // Options on top, a live preview below; nothing changes on Spotify until "Create".
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
@@ -11,7 +12,8 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { Switch } from "$lib/components/ui/switch";
-  import { api, type Hemisphere, type LikedOptions, type LikedPeriod } from "$lib/api.gen";
+  import { api, type Hemisphere, type LikedOptions, type LikedPeriod, type LikedSplit } from "$lib/api.gen";
+  import * as Select from "$lib/components/ui/select";
   import { errorText, i18n, t } from "$lib/i18n/index.svelte";
   import { invalidateLibrary } from "$lib/queries";
   import { cn } from "$lib/utils";
@@ -19,19 +21,39 @@
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
   const client = useQueryClient();
-  const PERIODS: LikedPeriod[] = ["season", "month", "quarter", "year"];
-  const TOKENS: Record<LikedPeriod, string[]> = {
-    year: ["year"],
-    quarter: ["year", "quarter"],
-    season: ["year", "season"],
+  const SPLITS: LikedSplit[] = ["date", "artist", "release", "listening", "count"];
+  const PERIODS: LikedPeriod[] = ["week", "month", "season", "quarter", "half", "year", "decade"];
+  const RELEASE_PERIODS: LikedPeriod[] = ["year", "decade"];
+  // Placeholders per split (same as app/liked_playlists.py allowed_tokens).
+  const DATE_TOKENS: Record<LikedPeriod, string[]> = {
+    week: ["year", "week", "month", "month_name"],
     month: ["year", "month", "month_name"],
+    season: ["year", "season"],
+    quarter: ["year", "quarter"],
+    half: ["year", "half"],
+    year: ["year"],
+    decade: ["decade"],
   };
-  const EXAMPLES: Record<LikedPeriod, string> = {
-    season: "{year} - {season}",
+  function tokens(o: LikedOptions): string[] {
+    if (o.split === "date") return DATE_TOKENS[o.period];
+    if (o.split === "release") return o.period === "decade" ? ["decade"] : ["year", "decade"];
+    return { artist: ["artist"], listening: ["listened"], count: ["part", "parts"] }[o.split];
+  }
+  const DATE_EXAMPLES: Record<LikedPeriod, string> = {
+    week: "{year} {week}",
     month: "{year}-{month} {month_name}",
+    season: "{year} - {season}",
     quarter: "{year} {quarter}",
+    half: "{year} {half}",
     year: "Liked in {year}",
+    decade: "Liked in the {decade}",
   };
+  function example(o: LikedOptions): string {
+    if (o.split === "date") return DATE_EXAMPLES[o.period];
+    if (o.split === "release") return o.period === "decade" ? "Released in the {decade}" : "Released in {year}";
+    return { artist: "{artist}", listening: "Liked · {listened}", count: "Liked songs {part}/{parts}" }[o.split];
+  }
+  let filtersOpen = $state(false);
 
   // Options: loaded once (last used), then edited here. The preview follows
   // them with a short delay while typing.
@@ -94,11 +116,16 @@
   function insertToken(token: string) {
     if (options) options.template = `${options.template.trimEnd()} {${token}}`.trimStart();
   }
-  function setPeriod(period: LikedPeriod) {
-    if (!options || options.period === period) return;
-    const keepsTemplate = [...options.template.matchAll(/\{(\w+)\}/g)].every((m) => TOKENS[period].includes(m[1]));
-    options = { ...options, period, template: keepsTemplate ? options.template : EXAMPLES[period] };
+  /** Change options; a template using placeholders the new split lacks is replaced by an example. */
+  function change(patch: Partial<LikedOptions>) {
+    if (!options) return;
+    const next = { ...options, ...patch };
+    if (next.split === "release" && !RELEASE_PERIODS.includes(next.period)) next.period = "year";
+    const fits = [...next.template.matchAll(/\{(\w+)\}/g)].every((m) => tokens(next).includes(m[1]));
+    options = { ...next, template: fits && next.template.trim() ? next.template : example(next) };
   }
+  const setPeriod = (period: LikedPeriod) => change({ period });
+  const filtersActive = $derived(!!options && (options.min_songs > 1 || !!options.liked_from || !!options.liked_to));
   const HEMISPHERES: Hemisphere[] = ["north", "south"];
 </script>
 
@@ -124,15 +151,61 @@
     {#if options}
       <div class="space-y-4">
         <div class="space-y-1.5">
-          <Label>{t("liked_group_by")}</Label>
+          <Label>{t("liked_split_by")}</Label>
+          {@render segmented(SPLITS, options.split, (s) => t(`liked_split_${s}`), (split) => change({ split }))}
+          <p class="text-xs text-muted-foreground">{t(`liked_split_${options.split}_hint`)}</p>
+        </div>
+
+        {#if options.split === "date" || options.split === "release" || options.split === "count"}
           <div class="flex flex-wrap items-center gap-2">
-            {@render segmented(PERIODS, options.period, (p) => t(`liked_period_${p}`), setPeriod)}
-            {#if options.period === "season"}
-              {@render segmented(HEMISPHERES, options.hemisphere, (h) => t(`liked_hemisphere_${h}`),
-                (h) => options && (options.hemisphere = h))}
+            {#if options.split === "count"}
+              <Label for="liked-part-size" class="text-sm">{t("liked_part_size")}</Label>
+              <Input id="liked-part-size" type="number" min="1" max="10000" class="w-24"
+                value={options.part_size} oninput={(e) => change({ part_size: Math.max(1, Number(e.currentTarget.value) || 1) })} />
+            {:else}
+              <Label class="text-sm">{t("liked_group_by")}</Label>
+              <Select.Root type="single" value={options.period} onValueChange={(v) => setPeriod(v as LikedPeriod)}>
+                <Select.Trigger size="sm" class="w-36">{t(`liked_period_${options.period}`)}</Select.Trigger>
+                <Select.Content>
+                  {#each options.split === "release" ? RELEASE_PERIODS : PERIODS as p (p)}
+                    <Select.Item value={p} label={t(`liked_period_${p}`)} />
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+              {#if options.split === "date" && options.period === "season"}
+                {@render segmented(HEMISPHERES, options.hemisphere, (h) => t(`liked_hemisphere_${h}`),
+                  (h) => options && (options.hemisphere = h))}
+              {/if}
             {/if}
           </div>
-          {#if options.period === "season"}<p class="text-xs text-muted-foreground">{t("liked_season_hint")}</p>{/if}
+          {#if options.split === "date" && options.period === "season"}<p class="-mt-2 text-xs text-muted-foreground">{t("liked_season_hint")}</p>{/if}
+        {/if}
+
+        <div class="rounded-lg border">
+          <button type="button" class="flex w-full items-center justify-between px-3 py-2 text-sm" onclick={() => (filtersOpen = !filtersOpen)}>
+            <span class="font-medium">{t("liked_filters")}{#if filtersActive}<span class="ml-1.5 text-xs text-primary">●</span>{/if}</span>
+            <span class="text-xs text-muted-foreground">{filtersOpen ? "▴" : "▾"}</span>
+          </button>
+          {#if filtersOpen}
+            <div class="grid grid-cols-2 gap-3 border-t px-3 py-3 text-sm">
+              <label class="space-y-1">
+                <span class="block text-xs text-muted-foreground">{t("liked_from")}</span>
+                <Input type="date" value={options.liked_from ?? ""} oninput={(e) => change({ liked_from: e.currentTarget.value || null })} />
+              </label>
+              <label class="space-y-1">
+                <span class="block text-xs text-muted-foreground">{t("liked_to")}</span>
+                <Input type="date" value={options.liked_to ?? ""} oninput={(e) => change({ liked_to: e.currentTarget.value || null })} />
+              </label>
+              <label class="col-span-2 flex items-center justify-between gap-3">
+                <span>
+                  <span class="block">{t("liked_min_songs")}</span>
+                  <span class="block text-xs text-muted-foreground">{t("liked_min_songs_hint")}</span>
+                </span>
+                <Input type="number" min="1" max="1000" class="w-20" value={options.min_songs}
+                  oninput={(e) => change({ min_songs: Math.max(1, Number(e.currentTarget.value) || 1) })} />
+              </label>
+            </div>
+          {/if}
         </div>
 
         <div class="space-y-1.5">
@@ -140,7 +213,7 @@
           <Input id="liked-template" bind:value={options.template} class="font-mono" spellcheck={false} />
           <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             {t("liked_tokens")}
-            {#each TOKENS[options.period] as token (token)}
+            {#each tokens(options) as token (token)}
               <button type="button" class="rounded border bg-muted/50 px-1.5 py-0.5 font-mono hover:bg-accent hover:text-foreground"
                 onclick={() => insertToken(token)}>{`{${token}}`}</button>
             {/each}
@@ -183,7 +256,9 @@
                 <input type="checkbox" class="size-4 accent-primary" checked={on} disabled={done} onchange={() => toggle(g.name)} />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-sm font-medium">{g.name}</span>
-                  <span class="block text-xs text-muted-foreground">{range(g.first_added, g.last_added)}</span>
+                  <span class="block text-xs text-muted-foreground">
+                    {options?.split === "date" ? range(g.first_added, g.last_added) : t("liked_song_count", { count: g.count })}
+                  </span>
                 </span>
                 <span class="shrink-0 text-right text-xs">
                   {#if !g.playlist_id}

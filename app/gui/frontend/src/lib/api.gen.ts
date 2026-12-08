@@ -10,7 +10,8 @@ export type RepeatState = "off" | "context" | "track";
 export type Status = "setup" | "connecting" | "ready" | "error";
 export type ViewMode = "full" | "compact";
 export type ResizeEdge = "left" | "right" | "top" | "bottom" | "top_left" | "top_right" | "bottom_left" | "bottom_right";
-export type LikedPeriod = "month" | "season" | "quarter" | "year";
+export type LikedPeriod = "week" | "month" | "season" | "quarter" | "half" | "year" | "decade";
+export type LikedSplit = "date" | "artist" | "release" | "listening" | "count";
 export type Hemisphere = "north" | "south";
 
 export interface ActionInfo {
@@ -29,6 +30,7 @@ export interface Album {
   id: string;
   name: string;
   image_url: string | null;
+  release_date: string | null;
 }
 
 export interface AppState {
@@ -129,6 +131,11 @@ export type Code =
   | "unknown_track"
   | "unexpected_error"
   | "tray_unavailable"
+  | "mac_accessibility"
+  | "playlist_sorted"
+  | "playlist_sort_undone"
+  | "sort_no_criteria"
+  | "sort_nothing_to_undo"
   | "still_running"
   | "no_window_in_cli"
   | "bye"
@@ -184,6 +191,11 @@ export interface LikedOptions {
   period: LikedPeriod;
   hemisphere: Hemisphere;
   public: boolean;
+  split: LikedSplit;
+  min_songs: number;
+  liked_from: string | null;
+  liked_to: string | null;
+  part_size: number;
 }
 
 export interface LikedPreview {
@@ -292,6 +304,22 @@ export interface ShortcutsData {
   config_path: string;
 }
 
+export interface SortCriterion {
+  key: "title" | "artist" | "album" | "release" | "added" | "last_played" | "plays" | "length" | "shuffle";
+  descending: boolean;
+}
+
+export interface SortProgress {
+  playlist_id: string;
+  done: number;
+  total: number;
+}
+
+export interface SortResult {
+  moves: number;
+  songs: number;
+}
+
 export interface Track {
   id: string;
   name: string;
@@ -373,6 +401,13 @@ export const api = {
   playlist_create: (details: PlaylistDetails) => call<string>("playlist_create", [details]),
   playlist_update: (playlist_id: string, details: PlaylistDetails) => call<void>("playlist_update", [playlist_id, details]),
   playlist_delete: (playlist_id: string) => call<void>("playlist_delete", [playlist_id]),
+  /** Reorder the playlist on Spotify by `criteria` (most important first). Songs are moved, not re-added: their added dates stay. Undo: playlist_sort_undo. */
+  playlist_sort: (playlist_id: string, criteria: SortCriterion[]) => call<SortResult>("playlist_sort", [playlist_id, criteria]),
+  /** Put the playlist back in its order before the last sort (this session). */
+  playlist_sort_undo: (playlist_id: string) => call<SortResult>("playlist_sort_undo", [playlist_id]),
+  playlist_sort_undoable: (playlist_id: string) => call<boolean>("playlist_sort_undoable", [playlist_id]),
+  /** The sort running now, if any (for a progress bar). */
+  sort_progress: () => call<SortProgress | null>("sort_progress", []),
   set_playlist_visible: (playlist_id: string, visible: boolean) => call<void>("set_playlist_visible", [playlist_id, visible]),
   sync_now: () => call<boolean>("sync_now", []),
   /** Add every song of a playlist to `target` ("liked" for Liked Songs, or a playlist id), or remove them all from it; removing from the playlist itself empties it. Returns how many songs changed. */

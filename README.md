@@ -2,30 +2,39 @@
 
 **Global hotkeys for the song you're listening to on Spotify**, with a small desktop app to manage them.
 
+Website: **https://sandoramix.github.io/spotishortcut/**
+
 - Add/remove the playing song to/from playlists or Liked Songs
 - Play/pause, next, previous, shuffle and repeat
 - **Now Playing** view: see the current song and flip it in/out of any of your playlists
 - **Mini player**: a tiny always-on-top window with adjustable background transparency
 - **Shortcut editor**: press *Record*, hit your keys, done. Playlists get one-click "add hotkey" buttons
 - **Playlists** view: browse your playlists, remove songs, choose which ones show on Now Playing
+- **Sort on Spotify**: reorder a playlist by artist, album, release date, date added, last played or play count (songs keep their added dates; undo available)
+- **Split Liked Songs** into playlists by date liked (week to decade), artist, release year or decade, last played, or fixed-size parts
 - Nothing playing? Start Spotify or resume on another device from the app
 - Runs in the system tray, so hotkeys keep working with the window closed
 - Optional start at login (Settings), straight to the tray
 - Listening history: import your Spotify data export and keep recording recent plays, then sort and filter any playlist or Liked Songs by last played, added date or play count, and play, move, remove or unlike the songs you pick (e.g. everything not played in a year)
 - Updates itself from GitHub releases: downloads in the background, installs when you restart
-- Installs itself in its data folder on first start (Windows and Linux), with a Start Menu / app menu entry and an optional Desktop icon; a `portable` file next to the binary keeps it where it is
+- Installs itself on first start: into its data folder with a Start Menu / app menu entry and an optional Desktop icon (Windows, Linux), or into `~/Applications` (macOS); a `portable` file next to the binary keeps it where it is
 
 ---
 
 ## Download
 
-Grab the single-file executable for Windows or Linux from the
+Grab the single-file executable for Windows or Linux, or `SpotiShortcut.app.zip` for macOS, from the
 [latest release](https://github.com/sandoramix/spotishortcut/releases/latest). No install: run it and
 the app walks you through connecting your Spotify account (you create a free Spotify app and paste its
 Client ID; the steps are shown in the window).
 
 **Linux:** needs GTK/WebKit from your distro (e.g. `sudo apt install gir1.2-webkit2-4.1`) and, for the
 tray icon, a desktop with tray support (without it, closing the window quits).
+
+**macOS** (Apple Silicon): the app is not signed by Apple, so the first start is blocked. Unzip it, open
+it once, then allow it in *System Settings > Privacy & Security* ("Open Anyway"), or run
+`xattr -dr com.apple.quarantine SpotiShortcut.app`. Hotkeys also need *Privacy & Security >
+Accessibility*; macOS may ask for that again after an update, because unsigned builds look new to it.
 
 ---
 
@@ -48,7 +57,8 @@ Stuck window or bad config? Press `Ctrl+\` (or `Ctrl+C`) in the terminal to quit
 ## Where your data lives
 
 At first start you choose your user folder (`%APPDATA%\SpotiShortcut` on Windows,
-`~/.config/spotishortcut` on Linux) or the app folder (portable). It holds:
+`~/.config/spotishortcut` on Linux, `~/Library/Application Support/SpotiShortcut` on macOS) or the app
+folder (portable). It holds:
 
 - `config.yaml`: your shortcuts. Edit it in the app or by hand; changes apply on save.
   It is created from `config.example.yaml`, which documents every action.
@@ -76,15 +86,16 @@ next to it).
 ### Build the executable
 
 ```
-python run.py --build     # -> build/dist/SpotiShortcut(.exe)
+python run.py --build     # -> build/dist/SpotiShortcut(.exe), or SpotiShortcut.app.zip on macOS
 ```
 
-PyInstaller packs everything into one file; the data files are created at first run.
+PyInstaller packs everything into one file (on macOS, one zipped `.app`); the data files are created at
+first run.
 
 ### Releases
 
-GitHub Actions (`.github/workflows/build.yml`) builds the Windows and Linux executables when a version
-tag is pushed, and **publishes a release** with both files attached (it can also be started by hand from
+GitHub Actions (`.github/workflows/build.yml`) builds the Windows, Linux and macOS files when a version
+tag is pushed, and **publishes a release** with them attached (it can also be started by hand from
 the Actions tab):
 
 ```

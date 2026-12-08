@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpotiShortcut: global hotkeys and a playlist toolkit for Spotify</title>
+  <meta name="description" content="Like songs, add them to playlists and control playback from anywhere with your own hotkeys. Sort and split playlists on Spotify. Free and open source for Windows, Linux and macOS.">
+  <link rel="icon" href="img/icon.png">
+  <meta property="og:title" content="SpotiShortcut">
+  <meta property="og:description" content="Global hotkeys and a playlist toolkit for Spotify. Free and open source.">
+  <meta property="og:image" content="img/now.png">
+  <style>
+    :root {
+      --bg: #0d0f12; --panel: #15181d; --line: #252a31; --text: #eef1f4; --muted: #98a2ad;
+      --green: #2fd27f; --green-dim: #1f8f57; --radius: 14px;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.6 Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    a { color: var(--green); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    header.top { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
+    .brand img { width: 28px; height: 28px; }
+    nav a { color: var(--muted); margin-left: 22px; font-size: 15px; }
+    nav a:hover { color: var(--text); text-decoration: none; }
+
+    .hero { text-align: center; padding: 56px 0 32px; }
+    .hero h1 { font-size: clamp(34px, 5vw, 56px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
+    .hero h1 span { color: var(--green); }
+    .hero p.lead { color: var(--muted); font-size: 19px; max-width: 640px; margin: 0 auto 32px; }
+    .downloads { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 10px; padding: 12px 20px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 600; font-size: 15px;
+      transition: border-color .15s, transform .15s;
+    }
+    .btn:hover { border-color: var(--green-dim); text-decoration: none; transform: translateY(-1px); }
+    .btn.primary { background: var(--green); border-color: var(--green); color: #06130b; }
+    .btn small { font-weight: 400; opacity: .7; }
+    .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+    .meta { color: var(--muted); font-size: 14px; margin-top: 14px; }
+
+    .shot { margin: 48px auto 0; max-width: 980px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+      box-shadow: 0 30px 80px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .02); }
+    .shot img { display: block; width: 100%; height: auto; }
+
+    section { padding: 72px 0 8px; }
+    section h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.01em; }
+    section > .wrap > p.sub { color: var(--muted); margin: 0 0 32px; max-width: 680px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+    .card h3 { margin: 0 0 6px; font-size: 17px; }
+    .card p { margin: 0; color: var(--muted); font-size: 15px; }
+    .card .ico { font-size: 22px; margin-bottom: 10px; display: block; }
+
+    .split { display: grid; grid-template-columns: 1fr 1.25fr; gap: 32px; align-items: center; margin-top: 40px; }
+    .split.flip { grid-template-columns: 1.25fr 1fr; }
+    .split.flip .text { order: 2; }
+    .split img { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line); }
+    .split h3 { font-size: 22px; margin: 0 0 8px; }
+    .split p, .split li { color: var(--muted); }
+    .split ul { padding-left: 20px; margin: 8px 0 0; }
+    @media (max-width: 800px) { .split, .split.flip { grid-template-columns: 1fr; } .split.flip .text { order: 0; } nav { display: none; } }
+
+    ol.steps { counter-reset: step; list-style: none; padding: 0; display: grid; gap: 14px; }
+    ol.steps li { counter-increment: step; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 16px 18px 16px 58px; position: relative; color: var(--muted); }
+    ol.steps li strong { color: var(--text); }
+    ol.steps li::before { content: counter(step); position: absolute; left: 18px; top: 15px; width: 26px; height: 26px;
+      border-radius: 50%; background: var(--green); color: #06130b; font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+    code { background: #1d2127; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: .9em; }
+    .platforms .card h3 { display: flex; align-items: center; gap: 8px; }
+    .policy p, .policy li { color: var(--muted); }
+    .policy h3 { margin: 28px 0 6px; font-size: 18px; }
+    footer { border-top: 1px solid var(--line); margin-top: 80px; padding: 28px 0 48px; color: var(--muted); font-size: 14px; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="#"><img src="img/icon.png" alt="">SpotiShortcut</a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#setup">Setup</a>
+        <a href="#platforms">Platforms</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/sandoramix/spotishortcut">GitHub</a>
+      </nav>
+    </header>
+
+    <div class="hero">
+      <h1>Your Spotify, <span>one key press</span> away</h1>
+      <p class="lead">Like the song that's playing, drop it into a playlist or skip it, from any app or game,
+        with hotkeys you choose. Plus a toolkit to sort, split and clean up your playlists on Spotify itself.</p>
+      <div class="downloads" id="downloads">
+        <a class="btn primary" data-os="windows" data-asset="SpotiShortcut.exe" href="https://github.com/sandoramix/spotishortcut/releases/latest">
+          Download for Windows <small>.exe</small></a>
+        <a class="btn" data-os="linux" data-asset="SpotiShortcut" href="https://github.com/sandoramix/spotishortcut/releases/latest">
+          Linux <small>binary</small></a>
+        <a class="btn" data-os="mac" data-asset="SpotiShortcut.app.zip" href="https://github.com/sandoramix/spotishortcut/releases/latest">
+          macOS <small>Apple Silicon</small></a>
+      </div>
+      <p class="meta" id="release-meta">Free and open source · <a href="https://github.com/sandoramix/spotishortcut/releases">all releases</a></p>
+    </div>
+
+    <div class="shot"><img src="img/now.png" alt="SpotiShortcut's Now Playing view: the current song, playback controls and playlist toggles" width="1100" height="680"></div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <p class="sub">A small app that sits in your tray. Spotify keeps playing where it is; SpotiShortcut talks to your
+        account through Spotify's Web API.</p>
+      <div class="grid">
+        <div class="card"><span class="ico">⌨️</span><h3>Global hotkeys</h3>
+          <p>Like or unlike, add to or remove from a playlist, play/pause, next, previous, volume, shuffle, repeat. Works while you game or type.</p></div>
+        <div class="card"><span class="ico">🎛️</span><h3>Now playing &amp; mini player</h3>
+          <p>Seek, volume and playlist toggles for the current song, in a full window or a small always-on-top player.</p></div>
+        <div class="card"><span class="ico">↕️</span><h3>Sort on Spotify</h3>
+          <p>Reorder a playlist by artist, album, release date, date added, last played or play count, and keep the added dates.</p></div>
+        <div class="card"><span class="ico">🗂️</span><h3>Split Liked Songs</h3>
+          <p>Make playlists from your likes per season, month or year, per artist, per release decade, or by how long ago you played them.</p></div>
+        <div class="card"><span class="ico">🕰️</span><h3>Listening history</h3>
+          <p>Import your Spotify data export and see when you last played each song. Find what you haven't heard in years.</p></div>
+        <div class="card"><span class="ico">🔄</span><h3>Updates itself</h3>
+          <p>New versions download in the background, are checked against their published checksums and install on restart.</p></div>
+      </div>
+
+      <div class="split">
+        <div class="text">
+          <h3>Playlists, the way you want them</h3>
+          <p>Every playlist and Liked Songs in one place, with filters and grouping by last play or date added.</p>
+          <ul>
+            <li>Play, move, remove or unlike the songs you select</li>
+            <li>"Not played in a year" filter to clean up old favourites</li>
+            <li>Create, rename and delete playlists</li>
+          </ul>
+        </div>
+        <img src="img/playlists.png" alt="The Playlists view with Liked Songs, filters and the song table" loading="lazy" width="1100" height="680">
+      </div>
+      <div class="split flip">
+        <div class="text">
+          <h3>Sort for real, not just on screen</h3>
+          <p>Pick the rules (artist, then album, then title, say) and preview the new order. SpotiShortcut moves the songs on
+            Spotify with as few moves as possible. Changed your mind? Undo puts the old order back.</p>
+        </div>
+        <img src="img/sort.png" alt="The sort dialog with rules and a preview of the new order" loading="lazy" width="1100" height="720">
+      </div>
+      <div class="split">
+        <div class="text">
+          <h3>Hotkeys you can read</h3>
+          <p>Record a key combination, pick an action, done. Shortcuts live in a plain <code>config.yaml</code> you can also edit by hand;
+            changes apply as soon as you save.</p>
+        </div>
+        <img src="img/shortcuts.png" alt="The Shortcuts view listing hotkeys and their actions" loading="lazy" width="1100" height="680">
+      </div>
+    </div>
+  </section>
+
+  <section id="setup">
+    <div class="wrap">
+      <h2>Getting started</h2>
+      <p class="sub">About five minutes, once. You need Spotify Premium for playback control (liking and playlists work without).</p>
+      <ol class="steps">
+        <li><strong>Download and start the app.</strong> On first start it moves itself to a fixed folder (Windows, Linux) or
+          to <code>~/Applications</code> (macOS), so updates never leave files around your Desktop.</li>
+        <li><strong>Create a free Spotify app</strong> on the <a href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a>.
+          SpotiShortcut shows the exact steps and the Redirect URI to paste.</li>
+        <li><strong>Paste the Client ID and log in.</strong> The login happens on Spotify's own page; SpotiShortcut never sees your password.</li>
+        <li><strong>Add your first shortcut</strong> in the Shortcuts tab, e.g. <code>Ctrl + Alt + L</code> → Add to Liked Songs.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="platforms" class="platforms">
+    <div class="wrap">
+      <h2>Platforms</h2>
+      <div class="grid">
+        <div class="card"><h3>Windows 10 / 11</h3>
+          <p>A single <code>.exe</code>. Windows may show "Windows protected your PC" for new apps: choose <em>More info → Run anyway</em>.</p></div>
+        <div class="card"><h3>Linux</h3>
+          <p>A single binary (x86-64). Needs GTK and WebKitGTK from your distro, e.g. <code>sudo apt install gir1.2-webkit2-4.1</code>.
+            The tray icon needs a desktop with tray support.</p></div>
+        <div class="card"><h3>macOS (Apple Silicon)</h3>
+          <p>Not signed by Apple: the first start is blocked. Open it once, then allow it under
+            <em>System Settings → Privacy &amp; Security</em>. Hotkeys need the Accessibility permission.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy" class="policy">
+    <div class="wrap">
+      <h2>Privacy</h2>
+      <p class="sub">Short version: your data stays on your computer.</p>
+      <ul>
+        <li>SpotiShortcut collects no analytics and sends nothing to its developers.</li>
+        <li>It talks to two services only: Spotify's Web API (with the login you give it, to read and change your library and
+          playback) and GitHub (to check for and download updates; can be turned off in Settings).</li>
+        <li>Your settings, Spotify login token, song cache and listening history are stored in one file on your computer
+          (<code>spotishortcut.db</code> in the app's data folder). Deleting the folder removes everything.</li>
+        <li>An imported Spotify data export is read locally; only which song was played, when and for how long is kept.</li>
+      </ul>
+
+      <h3 id="code-signing">Code signing policy</h3>
+      <p>Every release is built from this repository's source by
+        <a href="https://github.com/sandoramix/spotishortcut/actions/workflows/build.yml">GitHub Actions</a>, never on a personal
+        computer, and published with a <code>SHA256SUMS.txt</code> that the in-app updater checks every download against.</p>
+      <ul>
+        <li>Committers and approvers: <a href="https://github.com/sandoramix">sandoramix</a> (maintainer).</li>
+        <li>Code from other contributors is reviewed by the maintainer before it is merged.</li>
+        <li>Windows code signing is being set up; this section will name the signing service once releases are signed.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <span>SpotiShortcut is open source (<a href="https://github.com/sandoramix/spotishortcut/blob/main/LICENSE">license</a>).
+        Not affiliated with or endorsed by Spotify.</span>
+      <span><a href="https://github.com/sandoramix/spotishortcut">Source</a> ·
+        <a href="https://github.com/sandoramix/spotishortcut/issues">Report a problem</a></span>
+    </div>
+  </footer>
+
+  <script>
+    // Point the buttons at the latest release's files; put the visitor's system first.
+    (async () => {
+      const box = document.getElementById("downloads");
+      const ua = navigator.userAgent;
+      const os = /Windows/.test(ua) ? "windows" : /Mac OS X|Macintosh/.test(ua) ? "mac" : /Linux|X11/.test(ua) ? "linux" : null;
+      if (os) {
+        const mine = box.querySelector(`[data-os="${os}"]`);
+        box.querySelectorAll(".btn").forEach((b) => b.classList.toggle("primary", b === mine));
+        box.prepend(mine);
+      }
+      try {
+        const res = await fetch("https://api.github.com/repos/sandoramix/spotishortcut/releases/latest");
+        if (!res.ok) return;
+        const release = await res.json();
+        const files = new Map((release.assets || []).map((a) => [a.name, a.browser_download_url]));
+        box.querySelectorAll("[data-asset]").forEach((b) => {
+          const url = files.get(b.dataset.asset);
+          if (url) b.href = url;
+          else { b.setAttribute("aria-disabled", "true"); b.title = "Not in the latest release yet"; }
+        });
+        const date = new Date(release.published_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+        document.getElementById("release-meta").innerHTML =
+          `Version ${release.tag_name.replace(/^v/, "")} · ${date} · Free and open source · <a href="${release.html_url}">release notes</a>`;
+      } catch { /* offline or rate-limited: the buttons keep pointing at the releases page */ }
+    })();
+  </script>
+</body>
+</html>

@@ -28,12 +28,14 @@ class Album:
     id: str
     name: str
     image_url: Optional[str] = None
+    release_date: Optional[str] = None  # "2019-05-03" / "2019-05" / "2019"
 
     @classmethod
     def from_api(cls, obj: Optional[dict[str, Any]]) -> Optional["Album"]:
         if not obj or not obj.get("id"):
             return None
-        return cls(id=obj["id"], name=obj.get("name") or "", image_url=_first_image(obj))
+        return cls(id=obj["id"], name=obj.get("name") or "", image_url=_first_image(obj),
+                   release_date=obj.get("release_date") or None)
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,9 @@
 3. install(): swap it in and start it. On Windows a running exe can't be
    overwritten but can be renamed: the old one becomes "<exe>.old" and is
    deleted by the next start (cleanup()).
+On macOS the file is a zip of SpotiShortcut.app: it is unpacked (with ditto,
+which keeps the bundle's links and signature) to "SpotiShortcut.app.new",
+and install() swaps whole bundles the same way.
 A staged update left from an earlier session is installed at the next start
 (apply_staged()). Running from source never updates itself.
 """
@@ -15,6 +18,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import tempfile
 import subprocess
 import sys
 import urllib.request
@@ -22,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from app.paths import FROZEN
+from app.paths import BUNDLE, FROZEN, MACOS
 from app.version import __version__
 
 REPO = "sandoramix/spotishortcut"
@@ -54,31 +59,49 @@ def is_newer(candidate: str, current: Optional[str] = None) -> bool:
 
 
 def asset_name() -> str:
-    return "SpotiShortcut.exe" if sys.platform == "win32" else "SpotiShortcut"
+    if sys.platform == "win32":
+        return "SpotiShortcut.exe"
+    return "SpotiShortcut.app.zip" if MACOS else "SpotiShortcut"
 
 
 def executable() -> Path:
     return Path(sys.executable).resolve()
 
 
+def target() -> Path:
+    """What an update replaces: the binary, or on macOS the whole .app."""
+    return BUNDLE if BUNDLE is not None else executable()
+
+
+def _sibling(suffix: str) -> Path:
+    return target().with_name(target().name + suffix)
+
+
 def _staged() -> Path:
-    return executable().with_name(executable().name + ".new")
+    return _sibling(".new")
 
 
 def _staged_version_file() -> Path:
-    return executable().with_name(executable().name + ".new.version")
+    return _sibling(".new.version")
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def staged_version() -> Optional[str]:
     try:
-        return _staged_version_file().read_text().strip() if _staged().is_file() else None
+        return _staged_version_file().read_text().strip() if _staged().exists() else None
     except OSError:
         return None
 
 
 def can_install() -> bool:
     """A released build in a folder it may write to."""
-    return FROZEN and parse_version(__version__) is not None and os.access(executable().parent, os.W_OK)
+    return FROZEN and parse_version(__version__) is not None and os.access(target().parent, os.W_OK)
 
 
 def _get(url: str, timeout: float = 15) -> bytes:
@@ -106,15 +129,31 @@ def expected_hash(sums: str, name: str) -> Optional[str]:
     return None
 
 
+def _unpack_bundle(archive: Path, staged: Path) -> None:
+    """macOS: the .app out of the downloaded zip, to `staged`."""
+    work = Path(tempfile.mkdtemp(prefix=".unpack-", dir=staged.parent))
+    try:
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(work)], check=True, capture_output=True)
+        apps = [p for p in work.iterdir() if p.suffix == ".app"]
+        if len(apps) != 1:
+            raise ValueError("the download holds no app bundle")
+        _remove(staged)
+        os.replace(apps[0], staged)
+    except subprocess.CalledProcessError as e:
+        raise OSError(f"could not unpack the update: {e.stderr.decode(errors='replace').strip()}") from e
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def download(release: Release) -> Path:
-    """Fetch and verify the new executable; returns the staged file.
+    """Fetch and verify the new version; returns what was staged.
     Raises OSError / ValueError on any failure (nothing is staged then)."""
     if not (release.asset_url and release.sums_url):
         raise ValueError("release has no file for this platform")
     expected = expected_hash(_get(release.sums_url).decode(), asset_name())
     if not expected:
         raise ValueError("no checksum for this platform's file")
-    part = executable().with_name(executable().name + ".part")
+    part = _sibling(".part")
     digest = hashlib.sha256()
     try:
         with urllib.request.urlopen(urllib.request.Request(release.asset_url, headers=_HEADERS), timeout=60) as r, \
@@ -124,9 +163,12 @@ def download(release: Release) -> Path:
                 out.write(chunk)
         if digest.hexdigest() != expected:
             raise ValueError("checksum mismatch: download discarded")
-        if sys.platform != "win32":
-            part.chmod(0o755)
-        os.replace(part, _staged())
+        if MACOS:
+            _unpack_bundle(part, _staged())
+        else:
+            if sys.platform != "win32":
+                part.chmod(0o755)
+            os.replace(part, _staged())
         _staged_version_file().write_text(release.version)
     finally:
         part.unlink(missing_ok=True)
@@ -140,24 +182,26 @@ def staged() -> bool:
 
 
 def install(args: list[str]) -> None:
-    """Swap the staged executable in and start it. The caller then quits."""
-    exe, new = executable(), _staged()
-    if sys.platform == "win32":
-        old = exe.with_name(exe.name + ".old")
-        old.unlink(missing_ok=True)
-        os.replace(exe, old)  # allowed while running
+    """Swap the staged version in and start it. The caller then quits."""
+    current, new = target(), _staged()
+    if sys.platform == "win32" or MACOS:
+        # Windows: a running exe can't be overwritten, but can be renamed.
+        # macOS: a bundle is a folder; it is swapped whole.
+        old = _sibling(".old")
+        _remove(old)
+        os.replace(current, old)
         try:
-            os.replace(new, exe)
+            os.replace(new, current)
         except OSError:
-            os.replace(old, exe)  # put the old one back
+            os.replace(old, current)  # put the old one back
             raise
     else:
-        os.replace(new, exe)  # the running process keeps its open copy
+        os.replace(new, current)  # the running process keeps its open copy
     _staged_version_file().unlink(missing_ok=True)
     # A fresh, independent instance: PyInstaller must not reuse our unpacked files.
     env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
     flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0
-    subprocess.Popen([str(exe), *args], env=env, close_fds=True, creationflags=flags,
+    subprocess.Popen([str(executable()), *args], env=env, close_fds=True, creationflags=flags,
                      start_new_session=sys.platform != "win32")
 
 
@@ -177,12 +221,11 @@ def cleanup() -> None:
     """Remove leftovers of an earlier update (best effort)."""
     if not FROZEN:
         return
-    exe = executable()
     leftovers = [".old", ".part"]
     if not staged():  # a stale or not-newer download
         leftovers += [".new", ".new.version"]
     for suffix in leftovers:
         try:
-            exe.with_name(exe.name + suffix).unlink(missing_ok=True)
+            _remove(_sibling(suffix))
         except OSError:
             pass  # the old process may still be exiting: next time

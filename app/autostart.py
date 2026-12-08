@@ -1,7 +1,8 @@
 """Start SpotiShortcut at login, minimized to the tray.
 
 Windows: a value under HKCU\\...\\CurrentVersion\\Run. Linux: a .desktop file
-in ~/.config/autostart. Both are per user and need no admin rights.
+in ~/.config/autostart. macOS: a LaunchAgent in ~/Library/LaunchAgents. All
+are per user and need no admin rights.
 """
 from __future__ import annotations
 
@@ -13,11 +14,13 @@ from pathlib import Path
 from app.paths import APP_DIR, APP_NAME, FROZEN
 
 MINIMIZED_FLAG = "--minimized"
+MACOS = sys.platform == "darwin"
+LAUNCH_AGENT_LABEL = "io.github.sandoramix.spotishortcut"
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def supported() -> bool:
-    return sys.platform == "win32" or sys.platform.startswith("linux")
+    return sys.platform == "win32" or sys.platform.startswith("linux") or MACOS
 
 
 def command() -> list[str]:
@@ -32,6 +35,8 @@ def command() -> list[str]:
 
 
 def _autostart_file() -> Path:
+    if MACOS:
+        return Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT_LABEL}.plist"
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "autostart" / f"{APP_NAME.lower()}.desktop"
 
@@ -67,6 +72,11 @@ def set_enabled(enabled: bool) -> None:
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    if MACOS:
+        import plistlib  # loaded by launchd at the next login
+        with open(path, "wb") as f:
+            plistlib.dump({"Label": LAUNCH_AGENT_LABEL, "ProgramArguments": command(), "RunAtLoad": True}, f)
+        return
     exec_line = " ".join(f'"{part}"' for part in command())
     path.write_text(
         "[Desktop Entry]\n"

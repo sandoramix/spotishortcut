@@ -11,16 +11,36 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Optional
 
 APP_NAME = "SpotiShortcut"
 DB_NAME = "spotishortcut.db"
 CONFIG_NAME = "config.yaml"
 
-# True inside a PyInstaller build (single-file binary).
+# True inside a PyInstaller build (single-file binary; on macOS a .app bundle).
 FROZEN = bool(getattr(sys, "frozen", False))
+MACOS = sys.platform == "darwin"
 
-# Folder holding the binary (or the project root when run from source).
-APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+
+def _bundle() -> Optional[Path]:
+    """macOS build: the SpotiShortcut.app the binary runs from
+    (<bundle>/Contents/MacOS/SpotiShortcut)."""
+    exe = Path(sys.executable).resolve()
+    if FROZEN and MACOS and exe.parent.name == "MacOS" and exe.parents[1].name == "Contents":
+        return exe.parents[2]
+    return None
+
+
+BUNDLE = _bundle()
+
+# Folder holding the binary (or the project root when run from source). On
+# macOS, the folder holding the .app: nothing is ever written inside a bundle.
+if BUNDLE is not None:
+    APP_DIR = BUNDLE.parent
+elif FROZEN:
+    APP_DIR = Path(sys.executable).resolve().parent
+else:
+    APP_DIR = Path(__file__).resolve().parent.parent
 
 # Read-only files bundled into the binary (the built web UI). A one-file
 # binary unpacks them to a temp folder (sys._MEIPASS): never write there.

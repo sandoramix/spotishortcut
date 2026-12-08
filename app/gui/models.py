@@ -12,7 +12,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from app.db import Shortcut, Track
-from app.liked_playlists import Hemisphere, Period as LikedPeriod
+from app.liked_playlists import Hemisphere, Period as LikedPeriod, Split as LikedSplit
 from app.messages import Message
 from app.shortcuts import ActionInfo
 
@@ -130,10 +130,15 @@ class Settings(BaseModel):
 # ── Liked Songs -> playlists by date ────────────────────────────────────────
 
 class LikedOptions(BaseModel):
-    template: str  # playlist name with {year}, {season}, {quarter}, {month}, {month_name}
-    period: LikedPeriod
+    template: str  # playlist name; placeholders depend on the split (see liked_playlists)
+    period: LikedPeriod  # date: any; release: year or decade
     hemisphere: Hemisphere
     public: bool
+    split: LikedSplit = "date"
+    min_songs: int = 1  # groups with fewer songs are left out
+    liked_from: Optional[str] = None  # "YYYY-MM-DD": only songs liked from / until then
+    liked_to: Optional[str] = None
+    part_size: int = 100  # split "count": songs per playlist
 
 
 class LikedGroupPreview(BaseModel):
@@ -201,6 +206,25 @@ class HistoryImport(BaseModel):
 class TracksAdded(BaseModel):
     added: int
     target: str  # playlist name
+
+
+SortKey = Literal["title", "artist", "album", "release", "added", "last_played", "plays", "length", "shuffle"]
+
+
+class SortCriterion(BaseModel):
+    key: SortKey
+    descending: bool
+
+
+class SortProgress(BaseModel):
+    playlist_id: str
+    done: int   # moves made
+    total: int  # moves needed (0 while reading the playlist)
+
+
+class SortResult(BaseModel):
+    moves: int  # 0: it was already in that order
+    songs: int
 
 
 class PlaylistDetails(BaseModel):

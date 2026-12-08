@@ -101,6 +101,10 @@ class GuiApp:
         self.window.events.resized += self._on_resized
         quit_keys.watch(self.quit)
         log(Code.QUIT_KEYS)
+        if sys.platform == "darwin":
+            # AppKit: the status item must be made on the main thread; pywebview's
+            # event loop (started below) then runs it.
+            self._tray = start_tray(self.show_window, self.toggle_pause, self.is_paused, self.quit)
         webview.start(self._on_started, http_server=not DEV_URL, icon=str(ASSETS_DIR / "icon.ico"),
                       debug=bool(DEV_URL or os.environ.get("SPOTISHORTCUT_DEBUG")))
 
@@ -108,7 +112,8 @@ class GuiApp:
         native.style_frame(self.window, backdrop=self._backdrop)
         if self.view_mode() == "compact" and self.status != "setup" and not self._backdrop:
             native.set_opacity(self.window, self.opacity())
-        self._tray = start_tray(self.show_window, self.toggle_pause, self.is_paused, self.quit)
+        if sys.platform != "darwin":
+            self._tray = start_tray(self.show_window, self.toggle_pause, self.is_paused, self.quit)
         threading.Thread(target=self._update_loop, name="updates", daemon=True).start()
         if self._start_minimized:
             if self._tray is None:
@@ -259,7 +264,7 @@ class GuiApp:
 
     def desktop_shortcut(self) -> Optional[bool]:
         """Is there a Desktop icon? None: not offered here (source run, not Windows)."""
-        return installer.desktop_shortcut() if installer.supported() else None
+        return installer.desktop_shortcut() if installer.shortcuts_supported() else None
 
     def set_desktop_shortcut(self, enabled: bool) -> None:
         installer.set_desktop_shortcut(enabled)
@@ -267,7 +272,7 @@ class GuiApp:
 
     def ask_desktop_shortcut(self) -> bool:
         """First start of a Windows release without a Desktop icon: ask once."""
-        return (installer.supported() and self._setting(DESKTOP_ASKED) is None
+        return (installer.shortcuts_supported() and self._setting(DESKTOP_ASKED) is None
                 and not installer.desktop_shortcut())
 
     def notifications(self) -> str:

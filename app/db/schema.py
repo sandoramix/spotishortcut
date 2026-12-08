@@ -122,11 +122,21 @@ CREATE TABLE cache_state (
 UPDATE playlist SET snapshot_id = NULL;
 """
 
+_RELEASE_DATES = """
+-- "2019-05-03", "2019-05" or "2019" (Spotify's precision); NULL: not read yet.
+ALTER TABLE album ADD COLUMN release_date TEXT;
+
+-- Read playlists and Liked Songs again so the release dates get filled in.
+UPDATE playlist SET snapshot_id = NULL;
+DELETE FROM cache_state WHERE key = 'liked_marker';
+"""
+
 Migration = Union[str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
     _baseline,  # 0 -> 1
     _HISTORY,   # 1 -> 2
+    _RELEASE_DATES,  # 2 -> 3
 ]
 
 LATEST = len(MIGRATIONS)

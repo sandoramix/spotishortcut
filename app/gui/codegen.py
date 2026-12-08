@@ -44,6 +44,7 @@ ALIASES: dict[str, Any] = {
     "ViewMode": models.ViewMode,
     "ResizeEdge": models.ResizeEdge,
     "LikedPeriod": models.LikedPeriod,
+    "LikedSplit": models.LikedSplit,
     "Hemisphere": models.Hemisphere,
 }
 

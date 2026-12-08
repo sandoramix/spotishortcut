@@ -97,6 +97,11 @@ class Code(str, Enum):
     UNKNOWN_TRACK = "unknown_track"
     UNEXPECTED_ERROR = "unexpected_error"
     TRAY_UNAVAILABLE = "tray_unavailable"
+    MAC_ACCESSIBILITY = "mac_accessibility"
+    PLAYLIST_SORTED = "playlist_sorted"
+    PLAYLIST_SORT_UNDONE = "playlist_sort_undone"
+    SORT_NO_CRITERIA = "sort_no_criteria"
+    SORT_NOTHING_TO_UNDO = "sort_nothing_to_undo"
     STILL_RUNNING = "still_running"
     NO_WINDOW_IN_CLI = "no_window_in_cli"
     BYE = "bye"
@@ -178,6 +183,11 @@ ENGLISH: dict[Code, str] = {
     Code.UNEXPECTED_ERROR: "Something went wrong: {error}",
     Code.STILL_RUNNING: "SpotiShortcut is still running in the tray, so your hotkeys keep working. Right-click the tray icon to quit.",
     Code.TRAY_UNAVAILABLE: "Tray icon unavailable ({error}); closing the window will quit",
+    Code.PLAYLIST_SORTED: "Sorted \"{playlist}\" on Spotify ({moves} moves)",
+    Code.PLAYLIST_SORT_UNDONE: "Put \"{playlist}\" back in its previous order",
+    Code.SORT_NO_CRITERIA: "Pick at least one thing to sort by",
+    Code.SORT_NOTHING_TO_UNDO: "Nothing to undo for this playlist",
+    Code.MAC_ACCESSIBILITY: "Hotkeys need permission: allow SpotiShortcut in System Settings > Privacy & Security > Accessibility, then restart it",
     Code.NO_WINDOW_IN_CLI: "No window in --cli mode",
     Code.BYE: "Bye!",
     Code.QUIT_KEYS: "Press Ctrl+\\ (or Ctrl+C) here to quit.",

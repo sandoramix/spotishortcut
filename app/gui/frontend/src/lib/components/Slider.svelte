@@ -35,7 +35,11 @@
   } = $props();
 
   let track = $state<HTMLElement>();
+  // `dragging`: the value shown while the button is held, and briefly after
+  // release until the parent catches up. `pressed`: the button is held now.
   let dragging = $state<number | null>(null);
+  let pressed = $state(false);
+  let release: ReturnType<typeof setTimeout> | undefined;
   let hover = $state<number | null>(null); // pointer position as a value, for the bubble
 
   const shown = $derived(dragging ?? Math.min(value, max));
@@ -50,21 +54,25 @@
   function down(e: PointerEvent) {
     if (disabled || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    clearTimeout(release);
+    pressed = true;
     dragging = at(e);
     onInput?.(dragging);
   }
   function move(e: PointerEvent) {
     hover = at(e);
-    if (dragging === null) return;
+    if (!pressed) return;
+    if ((e.buttons & 1) === 0) return up(); // the release happened outside our view
     dragging = hover;
     onInput?.(dragging);
   }
   function up() {
-    if (dragging === null) return;
-    const v = dragging;
+    if (!pressed) return;
+    pressed = false;
+    const v = dragging!;
     onCommit(v);
     // Keep showing our value until the parent's catches up.
-    setTimeout(() => (dragging = dragging === v ? null : dragging), 400);
+    release = setTimeout(() => (dragging = null), 400);
   }
   function key(e: KeyboardEvent) {
     const delta = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step }[e.key];
@@ -95,6 +103,7 @@
   onpointermove={move}
   onpointerup={up}
   onpointercancel={up}
+  onlostpointercapture={up}
   onpointerleave={() => (hover = null)}
   onkeydown={key}
   onwheel={scroll}

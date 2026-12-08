@@ -7,6 +7,7 @@ keyboard hook must return fast, and a Spotify request can take seconds.
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
@@ -69,6 +70,12 @@ class HotkeyManager:
         self.reload()
         self._listener = pyk.Listener(on_press=self._on_press, on_release=self._on_release)
         self._listener.start()
+        if sys.platform == "darwin":
+            # macOS delivers keys only to apps allowed under Privacy & Security
+            # > Accessibility; without it the listener runs but hears nothing.
+            self._listener.wait()
+            if not getattr(self._listener, "IS_TRUSTED", True):
+                log(Code.MAC_ACCESSIBILITY, "warning")
         threading.Thread(target=self._watch, name="config-watch", daemon=True).start()
 
     def stop(self) -> None:

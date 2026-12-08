@@ -27,3 +27,6 @@ start.sh
 node_modules
 app/gui/frontend/.vite
 *.tsbuildinfo
+
+# private notes (not part of the project)
+notes/

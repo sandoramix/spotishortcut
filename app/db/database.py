@@ -129,9 +129,10 @@ class Database:
         albums = {t.album.id: t.album for t in tracks if t.album}
         artists = {a.id: a for t in tracks for a in t.artists}
         conn.executemany(
-            "INSERT INTO album (id, name, image_url) VALUES (?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET name=excluded.name, image_url=excluded.image_url",
-            [(a.id, a.name, a.image_url) for a in albums.values()],
+            "INSERT INTO album (id, name, image_url, release_date) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name=excluded.name, image_url=excluded.image_url, "
+            "release_date=COALESCE(excluded.release_date, album.release_date)",
+            [(a.id, a.name, a.image_url, a.release_date) for a in albums.values()],
         )
         conn.executemany(
             "INSERT INTO artist (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
@@ -316,6 +317,15 @@ class Database:
     def liked(self) -> list[tuple[str, str]]:
         """(ISO added_at, track id), newest first."""
         return [(r[0], r[1]) for r in self._all("SELECT added_at, track_id FROM liked_track ORDER BY added_at DESC")]
+
+    def liked_songs(self) -> list[tuple[str, str, str, str, Optional[int]]]:
+        """(added_at, track id, main artist, release date, last played) of every liked song."""
+        return [(r[0], r[1], r[2] or "", r[3] or "", r[4]) for r in self._all(
+            "SELECT lt.added_at, lt.track_id, ar.name, al.release_date, "
+            "(SELECT MAX(p.played_at) FROM play p WHERE p.track_id = lt.track_id) "
+            "FROM liked_track lt LEFT JOIN track t ON t.id = lt.track_id "
+            "LEFT JOIN track_artist ta ON ta.track_id = lt.track_id AND ta.position = 0 "
+            "LEFT JOIN artist ar ON ar.id = ta.artist_id LEFT JOIN album al ON al.id = t.album_id")]
 
     def liked_count(self) -> int:
         return self._one("SELECT COUNT(*) FROM liked_track")[0]

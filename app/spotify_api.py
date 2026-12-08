@@ -56,6 +56,18 @@ class SpotifyApi:
         for chunk in _chunks([{"uri": track_uri(t)} for t in track_ids], PLAYLIST_BATCH):
             self.session._delete(f"playlists/{playlist_id}/items", payload={"items": chunk})
 
+    def playlist_order(self, playlist_id: str) -> tuple[str, list[dict[str, Any]]]:
+        """(snapshot id, raw items in their current order), unavailable ones included."""
+        snapshot = self.session._get(f"playlists/{playlist_id}", fields="snapshot_id")["snapshot_id"]
+        items = list(_pages(self.session, self.session._get(f"playlists/{playlist_id}/items", limit=50)))
+        return snapshot, items
+
+    def reorder_playlist(self, playlist_id: str, start: int, length: int, before: int, snapshot_id: str) -> str:
+        """Move `length` items from `start` to before `before`; returns the new snapshot id."""
+        result = self.session._put(f"playlists/{playlist_id}/items", payload={
+            "range_start": start, "range_length": length, "insert_before": before, "snapshot_id": snapshot_id})
+        return (result or {}).get("snapshot_id") or snapshot_id
+
     def create_playlist(self, name: str, description: str = "", public: bool = False) -> dict[str, Any]:
         return self.session._post("me/playlists", payload={"name": name, "description": description,
                                                             "public": public})

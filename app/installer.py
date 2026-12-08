@@ -13,6 +13,12 @@ the installed copy with --installed-from; that copy deletes the original
 once it has exited (only if it is byte-for-byte the installed file).
 
 A file named "portable" next to the binary keeps it where it is.
+
+macOS: SpotiShortcut.app goes to ~/Applications instead (Launchpad and
+Spotlight list it; no shortcuts are made), unless it already runs from an
+Applications folder. The copy drops the download's quarantine flag, so
+macOS doesn't run it from a random read-only location ("translocation"),
+where it could not update itself. Data still goes to the data folder.
 """
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from app.paths import APP_NAME, ASSETS_DIR, CONFIG_NAME, DB_NAME, FROZEN, user_dir
+from app.paths import APP_NAME, ASSETS_DIR, BUNDLE, CONFIG_NAME, DB_NAME, FROZEN, MACOS, user_dir
 from app.version import __version__
 
 WINDOWS = sys.platform == "win32"
@@ -40,20 +46,33 @@ DESKTOP_ENTRY = f"{APP_NAME.lower()}.desktop"
 
 
 def install_dir() -> Path:
-    return user_dir()
+    return Path.home() / "Applications" if MACOS else user_dir()
 
 
 def installed_exe() -> Path:
-    return install_dir() / EXE_NAME
+    """What gets installed: the binary, or on macOS the .app bundle."""
+    return install_dir() / (f"{APP_NAME}.app" if MACOS else EXE_NAME)
 
 
 def current_exe() -> Path:
-    return Path(sys.executable).resolve()
+    """The running binary, or on macOS its .app bundle."""
+    return BUNDLE if (MACOS and BUNDLE is not None) else Path(sys.executable).resolve()
+
+
+def binary(app: Path) -> Path:
+    """The file that runs: inside a bundle on macOS."""
+    return app / "Contents" / "MacOS" / APP_NAME if app.suffix == ".app" else app
 
 
 def supported() -> bool:
     """A release build on a system we install on."""
-    return FROZEN and (WINDOWS or LINUX) and __version__ != "dev"
+    mac_bundle = MACOS and BUNDLE is not None
+    return FROZEN and (WINDOWS or LINUX or mac_bundle) and __version__ != "dev"
+
+
+def shortcuts_supported() -> bool:
+    """Menu / Desktop shortcuts are ours to make (macOS: the Applications folder is the menu)."""
+    return supported() and not MACOS
 
 
 def should_install() -> bool:
@@ -63,6 +82,8 @@ def should_install() -> bool:
     exe = current_exe()
     if (exe.parent / PORTABLE_MARKER).exists():
         return False
+    if MACOS and exe.parent.resolve() in (Path("/Applications"), install_dir().resolve()):
+        return False  # already where Mac apps live
     return exe.parent.resolve() != install_dir().resolve()
 
 
@@ -74,17 +95,36 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return binary(a).is_file() and binary(b).is_file() and _sha256(binary(a)) == _sha256(binary(b))
+    except OSError:
+        return False
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def _copy_exe(source: Path, target: Path) -> None:
-    if target.is_file() and _sha256(target) == _sha256(source):
+    if _same(source, target):
         return
     part = target.with_name(target.name + ".part")
-    shutil.copy2(source, part)
-    if not WINDOWS:
-        part.chmod(0o755)
+    _remove(part)
+    if MACOS:
+        # ditto keeps the bundle's links and signature; --noqtn drops the quarantine flag
+        subprocess.run(["ditto", "--noqtn", str(source), str(part)], check=True, capture_output=True)
+    else:
+        shutil.copy2(source, part)
+        if not WINDOWS:
+            part.chmod(0o755)
     if target.exists():
         # A running installed copy can't be overwritten on Windows, but can be renamed.
         old = target.with_name(target.name + ".old")
-        old.unlink(missing_ok=True)
+        _remove(old)
         os.replace(target, old)
     os.replace(part, target)
 
@@ -201,7 +241,7 @@ def set_desktop_shortcut(enabled: bool) -> None:
 
 def refresh_shortcuts() -> None:
     """Point existing shortcuts at this copy (it may have moved)."""
-    if not supported():
+    if not shortcuts_supported():
         return
     for where in ("menu", "desktop"):
         path = shortcut_path(where)
@@ -218,17 +258,18 @@ def install_and_launch(args: list[str]) -> bool:
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         _copy_exe(source, target)
-        _move_data(source.parent, target.parent)
-        create_shortcut(target, "menu")  # the Desktop icon is asked about in the app
+        _move_data(source.parent, user_dir())
+        if shortcuts_supported():
+            create_shortcut(target, "menu")  # the Desktop icon is asked about in the app
         env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
         if WINDOWS:
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
             subprocess.Popen([str(target), *args, INSTALLED_FROM, str(source)], env=env, close_fds=True,
                              creationflags=flags)
         else:
-            subprocess.Popen([str(target), *args, INSTALLED_FROM, str(source)], env=env, close_fds=True,
+            subprocess.Popen([str(binary(target)), *args, INSTALLED_FROM, str(source)], env=env, close_fds=True,
                              start_new_session=True)
-    except OSError:
+    except (OSError, subprocess.CalledProcessError):
         return False
     return True
 
@@ -247,14 +288,11 @@ def remove_original(original: Path) -> None:
     """In the background: delete the downloaded binary we were installed from
     (and updater leftovers next to it) once its process has exited."""
     def work() -> None:
-        try:
-            mine = _sha256(current_exe())
-        except OSError:
-            return
+        me = current_exe()
         for _ in range(30):  # the launcher is still exiting: retry for ~15 s
             try:
-                if original.is_file() and original.resolve() != current_exe() and _sha256(original) == mine:
-                    original.unlink()
+                if original.exists() and original.resolve() != me and _same(original, me):
+                    _remove(original)  # macOS: fails quietly if it ran translocated (read-only)
                 break
             except PermissionError:
                 time.sleep(0.5)
@@ -262,7 +300,7 @@ def remove_original(original: Path) -> None:
                 break
         for suffix in LEFTOVERS:
             try:
-                original.with_name(original.name + suffix).unlink(missing_ok=True)
+                _remove(original.with_name(original.name + suffix))
             except OSError:
                 pass
 

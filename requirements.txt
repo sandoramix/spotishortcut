@@ -1,7 +1,8 @@
 pillow==13.0.0
 pydantic==2.14.4
-pynput==1.7.6
+pynput==1.7.6; sys_platform != "darwin"
+pynput==1.8.2; sys_platform == "darwin"  # newer macOS: keyboard layout lookups off the main thread
 pystray==0.19.5
 PyYAML==6.0.2
 pywebview==6.2.1
-spotipy==2.25.1
+spotipy==2.25.2

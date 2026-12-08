@@ -28,7 +28,7 @@ from pydantic import TypeAdapter, ValidationError, validate_call
 
 from app import credentials
 from app import events as activity
-from app import liked_playlists, shortcuts as sc, updater
+from app import liked_playlists, playlist_sort, shortcuts as sc, updater
 from app.version import __version__
 from app.library_tools import LIKED
 from app.db import Shortcut, Track
@@ -38,7 +38,7 @@ from app.gui.models import (AppState, Device, Location, ResizeEdge, ViewMode, No
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
                             ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult,
                             HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded,
-                            PlaylistDetails, NotificationLevel)
+                            PlaylistDetails, NotificationLevel, SortCriterion, SortProgress, SortResult)
 from app import history
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
@@ -49,6 +49,13 @@ if TYPE_CHECKING:
     from app.hotkeys import HotkeyManager
 
 LIKED_OPTIONS = "liked_playlists_options"  # setting: last used LikedOptions (JSON)
+
+
+def _split_options(o: "LikedOptions") -> liked_playlists.SplitOptions:
+    return liked_playlists.SplitOptions(
+        template=o.template, split=o.split, period=o.period, hemisphere=o.hemisphere,
+        min_songs=max(1, o.min_songs), liked_from=o.liked_from or None, liked_to=o.liked_to or None,
+        part_size=max(1, o.part_size))
 _LIKED_TTL = 20.0  # seconds before re-asking Spotify whether a track is liked
 
 
@@ -77,6 +84,8 @@ class Api:
         self._app = app
         self._tracks: dict[str, Track] = {}               # last seen tracks, for actions by id
         self._lock = threading.Lock()
+        self._sort_progress: Optional[SortProgress] = None
+        self._sort_undo: dict[str, list[Optional[str]]] = {}  # playlist id -> uris before the last sort
 
     # ── helpers ─────────────────────────────────────────────────────────────
 
@@ -449,6 +458,72 @@ class Api:
         sp.db.delete_playlist(playlist_id)
         log(Code.PLAYLIST_DELETED, "success", playlist=playlist.name if playlist else playlist_id)
 
+    # ── sorting on Spotify ──────────────────────────────────────────────────
+
+    def _sort(self, playlist_id: str, choose) -> tuple[list[Optional[str]], int, int]:
+        sp = self._spotify()
+        stats = {e.track.id: e for e in sp.db.library(playlist_id)}
+        songs = 0
+
+        def fetch():
+            nonlocal songs
+            snapshot, raw = sp.api.playlist_order(playlist_id)
+            items = [playlist_sort.item_from_api(entry) for entry in raw]
+            for item in items:
+                entry = stats.get(item.track_id or "")
+                if entry:
+                    item.last_played, item.plays = entry.last_played, entry.plays
+            songs = len(items)
+            return snapshot, items
+
+        def reorder(move: playlist_sort.Move, snapshot: str) -> str:
+            return sp.api.reorder_playlist(playlist_id, move.start, move.length, move.before, snapshot)
+
+        def progress(done: int, total: int) -> None:
+            self._sort_progress = SortProgress(playlist_id=playlist_id, done=done, total=total)
+
+        self._sort_progress = SortProgress(playlist_id=playlist_id, done=0, total=0)
+        try:
+            before, moves = playlist_sort.run(fetch, reorder, choose, progress)
+        except SpotifyException as e:
+            raise AppError(Code.SPOTIFY_REFUSED, error=str(e.msg))
+        finally:
+            self._sort_progress = None
+            sp.sync.sync_playlist(playlist_id)  # the cache takes the new order (also after a failure midway)
+        return before, moves, songs
+
+    def playlist_sort(self, playlist_id: str, criteria: list[SortCriterion]) -> SortResult:
+        """Reorder the playlist on Spotify by `criteria` (most important first).
+        Songs are moved, not re-added: their added dates stay. Undo: playlist_sort_undo."""
+        if not criteria:
+            raise AppError(Code.SORT_NO_CRITERIA)
+        keys = [(c.key, c.descending) for c in criteria]
+        before, moves, songs = self._sort(playlist_id, lambda items: playlist_sort.sorted_order(items, keys))
+        if moves:
+            self._sort_undo[playlist_id] = before
+        log(Code.PLAYLIST_SORTED, "success", playlist=self._playlist_name(playlist_id), moves=moves)
+        return SortResult(moves=moves, songs=songs)
+
+    def playlist_sort_undo(self, playlist_id: str) -> SortResult:
+        """Put the playlist back in its order before the last sort (this session)."""
+        before = self._sort_undo.pop(playlist_id, None)
+        if before is None:
+            raise AppError(Code.SORT_NOTHING_TO_UNDO)
+        _, moves, songs = self._sort(playlist_id, lambda items: playlist_sort.order_matching(items, before))
+        log(Code.PLAYLIST_SORT_UNDONE, "success", playlist=self._playlist_name(playlist_id))
+        return SortResult(moves=moves, songs=songs)
+
+    def playlist_sort_undoable(self, playlist_id: str) -> bool:
+        return playlist_id in self._sort_undo
+
+    def sort_progress(self) -> Optional[SortProgress]:
+        """The sort running now, if any (for a progress bar)."""
+        return self._sort_progress
+
+    def _playlist_name(self, playlist_id: str) -> str:
+        playlist = self._spotify().db.get_playlist(playlist_id)
+        return playlist.name if playlist else playlist_id
+
     def set_playlist_visible(self, playlist_id: str, visible: bool) -> None:
         self._spotify().db.set_playlist_visible(playlist_id, visible)
 
@@ -479,7 +554,7 @@ class Api:
         """Which playlists the options would make (reading Liked Songs from
         Spotify the first time, or when reload is set)."""
         tools = self._spotify().tools
-        plans = tools.plan(options.template, options.period, options.hemisphere, reload)
+        plans = tools.plan(_split_options(options), reload=reload)
         if self._app.db:
             self._app.db.set_setting(LIKED_OPTIONS, options.model_dump_json())
         return LikedPreview(
@@ -493,8 +568,8 @@ class Api:
 
     def liked_create(self, options: LikedOptions, names: list[str]) -> LikedResult:
         """Create the chosen playlists (or add the missing songs to existing ones)."""
-        created, updated, added = self._spotify().tools.create(
-            options.template, options.period, options.hemisphere, names, options.public)
+        created, updated, added = self._spotify().tools.create(_split_options(options), names=names,
+                                                               public=options.public)
         return LikedResult(created=created, updated=updated, added=added)
 
     # ── settings ────────────────────────────────────────────────────────────

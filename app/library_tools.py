@@ -5,11 +5,12 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterator, Optional
+from typing import TYPE_CHECKING, Iterator, Optional, Union
 
 from app.db import Playlist
 from app.events import log
-from app.liked_playlists import Group, Hemisphere, Period, group_liked, parse_added_at
+from app.liked_playlists import (Group, Hemisphere, LikedSong, Period, SplitOptions, parse_added_at,
+                                 split_liked)
 from app.messages import AppError, Code
 from app.sync import LIKED_SYNCED_AT
 
@@ -59,9 +60,23 @@ class LibraryTools:
             by_name.setdefault(p.name, p)
         return by_name
 
-    def plan(self, template: str, period: Period, hemisphere: Hemisphere,
-             reload: bool = False) -> list[PlannedPlaylist]:
-        groups = group_liked(self.liked(reload), template, period, hemisphere)
+    def liked_songs(self, reload: bool = False) -> list[LikedSong]:
+        """Liked Songs with what the splits need (artist, release date, last play)."""
+        self.liked(reload)  # read from Spotify if needed
+        return [LikedSong(added_at=a, track_id=t, artist=ar, release=rel, last_played=lp)
+                for a, t, ar, rel, lp in self.sp.db.liked_songs()]
+
+    @staticmethod
+    def _options(options: Union[str, SplitOptions], period: Optional[Period], hemisphere: Hemisphere) -> SplitOptions:
+        if isinstance(options, SplitOptions):
+            return options
+        return SplitOptions(template=options, period=period or "season", hemisphere=hemisphere)
+
+    def plan(self, options: Union[str, SplitOptions], period: Optional[Period] = None,
+             hemisphere: Hemisphere = "north", reload: bool = False) -> list[PlannedPlaylist]:
+        """The playlists a split would make. `options`: SplitOptions, or (older
+        call shape) a name template followed by period and hemisphere."""
+        groups = split_liked(self.liked_songs(reload), self._options(options, period, hemisphere))
         own = self._own_by_name()
         plans = []
         for g in groups:
@@ -70,13 +85,15 @@ class LibraryTools:
             plans.append(PlannedPlaylist(g, existing, sum(1 for t in g.track_ids if t not in have)))
         return plans
 
-    def create(self, template: str, period: Period, hemisphere: Hemisphere, names: list[str],
+    def create(self, options: Union[str, SplitOptions], period: Optional[Period] = None,
+               hemisphere: Hemisphere = "north", names: Optional[list[str]] = None,
                public: bool = False) -> tuple[int, int, int]:
         """Create (or fill up) the named playlists. Returns (created, updated, songs added)."""
+        options = self._options(options, period, hemisphere)
         with self._exclusive():
-            wanted = set(names)
+            wanted = set(names or [])
             created = updated = added = 0
-            for plan in self.plan(template, period, hemisphere):
+            for plan in self.plan(options):
                 group = plan.group
                 if group.name not in wanted:
                     continue
@@ -90,7 +107,10 @@ class LibraryTools:
                     updated += 1
                 else:
                     first, last = parse_added_at(group.first_added), parse_added_at(group.last_added)
-                    description = f"Songs liked {first:%b %Y} - {last:%b %Y}. Made with SpotiShortcut."
+                    if options.split == "date":
+                        description = f"Songs liked {first:%b %Y} - {last:%b %Y}. Made with SpotiShortcut."
+                    else:
+                        description = "From Liked Songs. Made with SpotiShortcut."
                     playlist_id = self.sp.api.create_playlist(group.name, description, public)["id"]
                     missing = group.track_ids
                     created += 1

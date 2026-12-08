@@ -1,6 +1,6 @@
 // Songs of a playlist / Liked Songs with their listening stats: search,
 // "not played in" filter, sorting and grouping. Pure functions: views only render.
-import type { LibraryTrack } from "./api.gen";
+import type { LibraryTrack, SortCriterion } from "./api.gen";
 import { joinArtists } from "./format";
 
 export const LIKED = "liked";
@@ -54,6 +54,41 @@ export function sortEntries(list: LibraryTrack[], key: SortKey, asc: boolean): L
     if (vb === null) return key === "last_played" ? dir : -1;
     return (va < vb ? -1 : 1) * dir;
   });
+}
+
+/** A rule of a Spotify-side sort (as api.playlist_sort takes it). */
+export type SpotifySortKey = SortCriterion["key"];
+export const SPOTIFY_SORT_KEYS: SpotifySortKey[] =
+  ["title", "artist", "album", "release", "added", "last_played", "plays", "length", "shuffle"];
+
+/** Preview of api.playlist_sort's order (same rules: stable, unknown values
+ *  last, never played = oldest). The release date isn't known here: the
+ *  preview keeps those songs' current order for it. */
+export function spotifySortPreview(list: LibraryTrack[], criteria: SortCriterion[]): LibraryTrack[] {
+  if (criteria.some((c) => c.key === "shuffle")) return [];
+  const value = (e: LibraryTrack, key: SpotifySortKey): number | string | null => {
+    switch (key) {
+      case "title": return e.track.name.toLocaleLowerCase().trim() || null;
+      case "artist": return e.track.artists[0]?.name.toLocaleLowerCase().trim() || null;
+      case "album": return e.track.album?.name.toLocaleLowerCase().trim() || null;
+      case "added": return e.added_at || null;
+      case "last_played": return time(e.last_played) ?? 0;
+      case "plays": return e.plays;
+      case "length": return e.track.duration_ms || null;
+      default: return null;
+    }
+  };
+  let order = [...list];
+  for (const { key, descending } of criteria.toReversed()) {
+    const known = order.filter((e) => value(e, key) !== null);
+    const unknown = order.filter((e) => value(e, key) === null);
+    known.sort((a, b) => {
+      const va = value(a, key)!, vb = value(b, key)!;
+      return va === vb ? 0 : (va < vb ? -1 : 1) * (descending ? -1 : 1);
+    });
+    order = [...known, ...unknown];
+  }
+  return order;
 }
 
 export interface Group {

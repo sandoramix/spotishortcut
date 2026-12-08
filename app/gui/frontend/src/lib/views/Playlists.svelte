@@ -15,6 +15,8 @@
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import ShuffleIcon from "@lucide/svelte/icons/shuffle";
+  import ArrowUpDownIcon from "@lucide/svelte/icons/arrow-up-down";
+  import PlaylistSortDialog from "$lib/components/PlaylistSortDialog.svelte";
   import PlaylistEditDialog from "$lib/components/PlaylistEditDialog.svelte";
   import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import SearchIcon from "@lucide/svelte/icons/search";
@@ -89,6 +91,7 @@
 
   // Playlist create / edit / delete.
   let editOpen = $state(false);
+  let sortOpen = $state(false);
   let editId = $state<string | null>(null);
   let deleteOpen = $state(false);
   const deletePlaylist = createMutation(() => ({
@@ -279,6 +282,8 @@
           </div>
           {#if selected}
             <div class="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" size="icon-sm" aria-label={t("sort_open")} title={t("sort_open")}
+                onclick={() => (sortOpen = true)}><ArrowUpDownIcon /></Button>
               <Button variant="ghost" size="icon-sm" aria-label={t("common_edit")} title={t("common_edit")}
                 onclick={() => { editId = selected.id; editOpen = true; }}><PencilIcon /></Button>
               <Button variant="ghost" size="icon-sm" class="text-destructive" aria-label={t("common_delete")} title={t("common_delete")}
@@ -415,6 +420,9 @@
 
 <LikedPlaylistsDialog bind:open={likedOpen} />
 <PlaylistEditDialog bind:open={editOpen} playlistId={editId} onCreated={(id) => open(id)} />
+{#if selected}
+  <PlaylistSortDialog bind:open={sortOpen} playlistId={selected.id} playlistName={selected.name} entries={entries.data ?? []} />
+{/if}
 <ConfirmDialog
   bind:open={deleteOpen}
   title={t("playlist_delete_title", { playlist: selected?.name ?? "" })}
