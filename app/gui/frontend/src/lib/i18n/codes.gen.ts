@@ -86,4 +86,5 @@ export const codeMessages = {
   msg_no_window_in_cli: "No window in --cli mode",
   msg_bye: "Bye!",
   msg_quit_keys: "Press Ctrl+\\ (or Ctrl+C) here to quit.",
+  msg_already_running: "SpotiShortcut is already running. Look for its window or its tray icon (right-click it to quit).",
 } as const;

@@ -141,7 +141,8 @@ export type Code =
   | "still_running"
   | "no_window_in_cli"
   | "bye"
-  | "quit_keys";
+  | "quit_keys"
+  | "already_running";
 
 export interface Device {
   id: string;
