@@ -108,6 +108,7 @@ class Code(str, Enum):
     NO_WINDOW_IN_CLI = "no_window_in_cli"
     BYE = "bye"
     QUIT_KEYS = "quit_keys"
+    ALREADY_RUNNING = "already_running"
 
 
 ENGLISH: dict[Code, str] = {
@@ -195,6 +196,7 @@ ENGLISH: dict[Code, str] = {
     Code.NO_WINDOW_IN_CLI: "No window in --cli mode",
     Code.BYE: "Bye!",
     Code.QUIT_KEYS: "Press Ctrl+\\ (or Ctrl+C) here to quit.",
+    Code.ALREADY_RUNNING: "SpotiShortcut is already running. Look for its window or its tray icon (right-click it to quit).",
 }
 
 

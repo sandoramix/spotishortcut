@@ -33,6 +33,9 @@ def start_tray(on_show: Callable[[], None], on_toggle_pause: Callable[[], None],
                 MenuItem("Quit", lambda: on_quit()),
             ),
         )
+        if not icon.HAS_MENU:
+            # Linux's bare X11 fallback: no right-click menu, so no way to quit from it.
+            raise RuntimeError("this desktop's tray has no menu")
         icon.run_detached()
         return icon
     except Exception as e:

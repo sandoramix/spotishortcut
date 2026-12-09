@@ -11,7 +11,7 @@ from typing import Optional
 
 import webview
 
-from app import autostart, credentials, installer, quit_keys, updater
+from app import autostart, credentials, installer, quit_keys, single_instance, updater
 from app.custom_spotify import CustomSpotify
 from app.db import Database
 from app.events import log
@@ -107,7 +107,9 @@ class GuiApp:
             # AppKit: the status item must be made on the main thread; pywebview's
             # event loop (started below) then runs it.
             self._tray = start_tray(self.show_window, self.toggle_pause, self.is_paused, self.quit)
-        webview.start(self._on_started, http_server=not DEV_URL, icon=str(ASSETS_DIR / "icon.ico"),
+        # GTK can't read an .ico with PNG-compressed sizes, so Linux gets the PNG.
+        icon = ASSETS_DIR / ("icon.ico" if sys.platform == "win32" else "icon.png")
+        webview.start(self._on_started, http_server=not DEV_URL, icon=str(icon),
                       debug=bool(DEV_URL or os.environ.get("SPOTISHORTCUT_DEBUG")))
 
     def _on_started(self) -> None:
@@ -179,7 +181,14 @@ class GuiApp:
     def quit(self) -> None:
         # Disappear at once; the cleanup (tray icon removal can block for a
         # second or two on Windows) happens out of sight, with a time limit.
-        self.hide_window()
+        # The time limit starts first: hiding a window that never appeared
+        # blocks, then raises.
+        threading.Timer(1.5, lambda: os._exit(0)).start()
+        try:
+            if self.window and self.window.events.shown.is_set():
+                self.hide_window()
+        except Exception:
+            pass
         log(Code.BYE)
 
         def cleanup() -> None:
@@ -190,9 +199,8 @@ class GuiApp:
             stop_tray(self._tray)  # removes the tray icon (no ghost icon left)
             os._exit(0)
 
+        # Hard exit at the end: webview/pynput/tray threads would otherwise keep us alive.
         threading.Thread(target=cleanup, daemon=True).start()
-        # Hard exit: webview/pynput/tray threads would otherwise keep us alive.
-        threading.Timer(1.5, lambda: os._exit(0)).start()
 
     # ── settings ────────────────────────────────────────────────────────────
 
@@ -254,9 +262,11 @@ class GuiApp:
         """Restart into the downloaded version."""
         if not self.update_ready:
             return
+        single_instance.release()  # the new version starts while we are still exiting
         try:
             updater.install([])
         except OSError as e:
+            single_instance.acquire()
             log(Code.UPDATE_FAILED, "error", error=str(e))
             raise
         self.quit()

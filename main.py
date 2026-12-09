@@ -62,13 +62,25 @@ def main() -> None:
 		return
 	if installed_from:
 		installer.remove_original(installed_from)
-	# An update downloaded last time: start the new version instead.
-	if updater.apply_staged(argv):
-		return
 	parser = argparse.ArgumentParser(prog="SpotiShortcut")
 	parser.add_argument("--cli", action="store_true", help="run in the terminal without a window")
 	parser.add_argument("--minimized", action="store_true", help="start in the tray, without the window (used at login)")
 	args = parser.parse_args(argv)
+	from app import single_instance
+	if not single_instance.acquire():
+		from app.messages import Code, message
+		text = message(Code.ALREADY_RUNNING).english()
+		if args.cli:
+			print(text)
+		else:
+			single_instance.warn(text)
+		return
+	# An update downloaded last time: start the new version instead.
+	if updater.staged():
+		single_instance.release()  # the new version takes it
+		if updater.apply_staged(argv):
+			return
+		single_instance.acquire()
 	if args.cli:
 		run_cli()
 	else:
