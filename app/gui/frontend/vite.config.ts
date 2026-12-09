@@ -5,8 +5,10 @@ import { defineConfig, type Plugin } from "vite";
 
 // This page can call into Python, so the shipped build only runs its own
 // scripts. Dev mode skips the policy: Vite's live reload injects inline code.
+// 'unsafe-eval': pywebview builds its Python bridge with `new Function`, which
+// WebKitGTK (Linux) refuses without it.
 const CSP =
-  "default-src 'self'; img-src 'self' https: data:; script-src 'self'; " +
+  "default-src 'self'; img-src 'self' https: data:; script-src 'self' 'unsafe-eval'; " +
   "style-src 'self' 'unsafe-inline'; connect-src 'self'";
 
 function contentSecurityPolicy(): Plugin {

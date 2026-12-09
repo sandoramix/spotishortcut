@@ -66,7 +66,7 @@ export const codeMessages = {
   msg_muted: "Muted",
   msg_volume_unsupported: "{device} doesn't let apps change its volume",
   msg_history_imported: "Listening history: {added} new plays imported ({plays} found)",
-  msg_history_not_found: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder.",
+  msg_history_not_found: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder. Request \"Extended streaming history\" (or \"Account data\") on spotify.com/account/privacy: \"Technical log information\" has no plays.",
   msg_update_failed: "Update failed: {error}",
   msg_data_folder_in_use: "{path} already holds SpotiShortcut data: open or remove it first",
   msg_data_move_busy: "Wait for the library sync to finish, then try again",
