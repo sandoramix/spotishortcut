@@ -107,6 +107,31 @@
     (entries.data ?? []).filter((e) => matches(e, search) && notPlayedIn(e, unplayed)), sortKey, sortAsc));
   const groups = $derived(groupEntries(shown, groupBy));
 
+  // Rows are added as the list is scrolled: thousands at once stall the window.
+  const PAGE = 100;
+  let limit = $state(PAGE);
+  $effect(() => {
+    void [selectedId, search, unplayed, groupBy, sortKey, sortAsc]; // another list: from the top
+    limit = PAGE;
+  });
+  const visibleGroups = $derived.by(() => {
+    let left = limit;
+    return groups.flatMap((g) => {
+      const rows = g.entries.slice(0, Math.max(0, left));
+      left -= rows.length;
+      return rows.length ? [{ ...g, rows }] : [];
+    });
+  });
+  /** On the element after the table: more rows when it comes near. */
+  function loadMore(node: HTMLElement) {
+    const observer = new IntersectionObserver(
+      ([entry]) => { if (entry.isIntersecting) limit += PAGE; },
+      { root: node.parentElement, rootMargin: "600px" },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
+
   function sortBy(key: SortKey) {
     if (sortKey === key) sortAsc = !sortAsc;
     else {
@@ -346,7 +371,7 @@
               <th class="w-10"></th>
             </tr>
           </thead>
-          {#each groups as g (g.key)}
+          {#each visibleGroups as g (g.key)}
             <tbody>
               {#if groupBy !== "none"}
                 <tr class="bg-muted/40">
@@ -359,7 +384,7 @@
                   </td>
                 </tr>
               {/if}
-              {#each g.entries as e (e.track.id)}
+              {#each g.rows as e (e.track.id)}
                 {@const on = chosen.has(e.track.id)}
                 <tr class={cn("group border-b border-border/50 hover:bg-accent/40", on && "bg-primary/10 hover:bg-primary/15")}
                   ondblclick={(ev) => rowDblClick(ev, e.track.id)}>
@@ -398,6 +423,9 @@
             </tbody>
           {/each}
         </table>
+        {#if limit < shown.length}
+          {#key limit}<div use:loadMore class="h-px"></div>{/key}
+        {/if}
         {#if entries.data && !shown.length}
           <p class="py-6 text-center text-sm text-muted-foreground">{t("library_nothing_matches")}</p>
         {/if}

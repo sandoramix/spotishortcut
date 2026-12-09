@@ -194,6 +194,19 @@
   padding-right: 18px; /* room for the close button */
 }
 
+/* Linux (WebKitGTK): live blur and a fixed background are redrawn on every
+   scrolled frame, which can stall the window. */
+.linux * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.linux body {
+  background-attachment: scroll;
+}
+.linux .toaster [data-sonner-toast] {
+  background: var(--color-popover) !important; /* unreadable see-through without the blur */
+}
+
 @layer components {
   /* A raised surface: cards, list rows, panels. */
   .surface {
