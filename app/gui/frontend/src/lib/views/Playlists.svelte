@@ -107,29 +107,47 @@
     (entries.data ?? []).filter((e) => matches(e, search) && notPlayedIn(e, unplayed)), sortKey, sortAsc));
   const groups = $derived(groupEntries(shown, groupBy));
 
-  // Rows are added as the list is scrolled: thousands at once stall the window.
-  const PAGE = 100;
-  let limit = $state(PAGE);
-  $effect(() => {
-    void [selectedId, search, unplayed, groupBy, sortKey, sortAsc]; // another list: from the top
-    limit = PAGE;
+  // Virtual scrolling: only the rows near the visible part exist, so a list of
+  // thousands costs as much as a short one. Spacers stand in for the others.
+  const SONG_HEIGHT = 49; // px, set on the rows below
+  const GROUP_HEIGHT = 33;
+  const MARGIN = 600; // px drawn beyond each edge
+  const rows = $derived(groups.flatMap((group) => [
+    ...(groupBy === "none" ? [] : [{ key: `group:${group.key}`, group, entry: null }]),
+    ...group.entries.map((entry) => ({ key: entry.track.id, group, entry })),
+  ]));
+  /** Top of every row, and the bottom of the last one. */
+  const offsets = $derived.by(() => {
+    const tops = [0];
+    for (const row of rows) tops.push(tops[tops.length - 1] + (row.entry ? SONG_HEIGHT : GROUP_HEIGHT));
+    return tops;
   });
-  const visibleGroups = $derived.by(() => {
-    let left = limit;
-    return groups.flatMap((g) => {
-      const rows = g.entries.slice(0, Math.max(0, left));
-      left -= rows.length;
-      return rows.length ? [{ ...g, rows }] : [];
-    });
+  let view = $state({ from: 0, to: 800 }); // visible part, px from the first row
+  const first = $derived.by(() => {
+    const below = offsets.findIndex((top) => top > view.from - MARGIN);
+    return below < 0 ? Math.max(0, rows.length - 1) : Math.max(0, below - 1);
   });
-  /** On the element after the table: more rows when it comes near. */
-  function loadMore(node: HTMLElement) {
-    const observer = new IntersectionObserver(
-      ([entry]) => { if (entry.isIntersecting) limit += PAGE; },
-      { root: node.parentElement, rootMargin: "600px" },
-    );
-    observer.observe(node);
-    return { destroy: () => observer.disconnect() };
+  const end = $derived.by(() => {
+    const beyond = offsets.findIndex((top) => top >= view.to + MARGIN);
+    return beyond < 0 ? rows.length : beyond;
+  });
+  /** On the table body: follow what part of it is on screen. */
+  function virtual(body: HTMLElement) {
+    const scroller = body.closest<HTMLElement>("[data-scroller]")!;
+    const update = () => {
+      const from = scroller.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      view = { from, to: from + scroller.clientHeight };
+    };
+    const resized = new ResizeObserver(update);
+    resized.observe(scroller);
+    resized.observe(body);
+    scroller.addEventListener("scroll", update, { passive: true });
+    return {
+      destroy: () => {
+        resized.disconnect();
+        scroller.removeEventListener("scroll", update);
+      },
+    };
   }
 
   function sortBy(key: SortKey) {
@@ -295,7 +313,7 @@
     {#if !selected && !isLiked}
       <div class="grid h-full place-items-center text-sm text-muted-foreground">{t("playlists_pick")}</div>
     {:else}
-      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-6 pb-20">
+      <div data-scroller class="min-h-0 flex-1 space-y-4 overflow-y-auto p-6 pb-20 [overflow-anchor:none]">
         <div class="flex items-end gap-5">
           {#if isLiked}{@render likedCover("size-28 rounded-xl shadow-xl")}
           {:else}<Cover src={selected?.image_url} class="size-28 rounded-xl shadow-xl" large />{/if}
@@ -371,22 +389,24 @@
               <th class="w-10"></th>
             </tr>
           </thead>
-          {#each visibleGroups as g (g.key)}
-            <tbody>
-              {#if groupBy !== "none"}
-                <tr class="bg-muted/40">
+          <tbody use:virtual>
+            <tr aria-hidden="true"><td class="p-0" style:height="{offsets[first]}px"></td></tr>
+            {#each rows.slice(first, end) as row (row.key)}
+              {#if !row.entry}
+                {@const g = row.group}
+                <tr class="h-[33px] bg-muted/40">
                   <td class="px-2 py-1.5">
                     <input type="checkbox" class="size-4 accent-primary" aria-label={t("library_select_group")}
                       checked={allChosen(g.entries)} onchange={(e) => toggle(g.entries.map((x) => x.track.id), e.currentTarget.checked)} />
                   </td>
-                  <td colspan="6" class="px-2 py-1.5 font-medium">
+                  <td colspan="6" class="truncate px-2 py-1.5 font-medium">
                     {groupLabel(g.key)} <span class="font-normal text-muted-foreground">· {t("playlists_song_count", { count: g.entries.length })}</span>
                   </td>
                 </tr>
-              {/if}
-              {#each g.rows as e (e.track.id)}
+              {:else}
+                {@const e = row.entry}
                 {@const on = chosen.has(e.track.id)}
-                <tr class={cn("group border-b border-border/50 hover:bg-accent/40", on && "bg-primary/10 hover:bg-primary/15")}
+                <tr class={cn("group h-[49px] border-b border-border/50 hover:bg-accent/40", on && "bg-primary/10 hover:bg-primary/15")}
                   ondblclick={(ev) => rowDblClick(ev, e.track.id)}>
                   <td class="px-2"><input type="checkbox" class="size-4 accent-primary" checked={on}
                     aria-label={e.track.name} onchange={(ev) => toggle([e.track.id], ev.currentTarget.checked)} /></td>
@@ -419,13 +439,11 @@
                     </Button>
                   </td>
                 </tr>
-              {/each}
-            </tbody>
-          {/each}
+              {/if}
+            {/each}
+            <tr aria-hidden="true"><td class="p-0" style:height="{offsets[rows.length] - offsets[end]}px"></td></tr>
+          </tbody>
         </table>
-        {#if limit < shown.length}
-          {#key limit}<div use:loadMore class="h-px"></div>{/key}
-        {/if}
         {#if entries.data && !shown.length}
           <p class="py-6 text-center text-sm text-muted-foreground">{t("library_nothing_matches")}</p>
         {/if}
