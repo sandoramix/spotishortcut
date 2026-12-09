@@ -9,6 +9,7 @@ export type PlaybackCommand = "play_pause" | "next" | "previous" | "shuffle" | "
 export type RepeatState = "off" | "context" | "track";
 export type Status = "setup" | "connecting" | "ready" | "error" | "logged_out";
 export type ViewMode = "full" | "compact";
+export type Engine = "webkit" | "chromium";
 export type ResizeEdge = "left" | "right" | "top" | "bottom" | "top_left" | "top_right" | "bottom_left" | "bottom_right";
 export type LikedPeriod = "week" | "month" | "season" | "quarter" | "half" | "year" | "decade";
 export type LikedSplit = "date" | "artist" | "release" | "listening" | "count";
@@ -50,6 +51,7 @@ export interface AppState {
   backdrop: boolean;
   notifications: "all" | "problems" | "off";
   ask_desktop_shortcut: boolean;
+  suggest_engine: boolean;
 }
 
 export interface Artist {
@@ -290,6 +292,7 @@ export interface Settings {
   data_locations: SetupLocation[];
   can_uninstall: boolean;
   block_keys: boolean | null;
+  engine: Engine | null;
 }
 
 export interface SetupLocation {
@@ -452,6 +455,9 @@ export const api = {
   set_auto_update: (enabled: boolean) => call<void>("set_auto_update", [enabled]),
   /** Restart into the downloaded update. */
   install_update: () => call<void>("install_update", []),
+  /** Linux: download the other build, replace this app with it and restart. */
+  switch_engine: (engine: Engine) => call<void>("switch_engine", [engine]),
+  dismiss_engine_suggestion: () => call<void>("dismiss_engine_suggestion", []),
   open_releases: () => call<void>("open_releases", []),
   /** Start with Windows (or the Linux desktop session), in the tray. */
   set_autostart: (enabled: boolean) => call<void>("set_autostart", [enabled]),

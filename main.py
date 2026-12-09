@@ -54,6 +54,11 @@ def _safe_console() -> None:
 
 def main() -> None:
 	_safe_console()
+	if sys.argv[1:] == ["--engine-check"]:
+		# Run on a downloaded build before it replaces the current one.
+		from app.gui.engine_check import check
+		check()
+		return
 	from app import installer, updater
 	argv, installed_from = installer.take_installed_from(sys.argv[1:])
 	# Windows release started from a download: move into the data folder, add

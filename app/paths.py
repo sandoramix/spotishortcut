@@ -48,6 +48,8 @@ RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
 WEB_DIR = RESOURCE_DIR / "app" / "gui" / "frontend" / "dist"
 ASSETS_DIR = RESOURCE_DIR / "app" / "gui" / "assets"
 CONFIG_EXAMPLE = RESOURCE_DIR / "config.example.yaml"
+# The Linux "qt" build (run.py --build --qt): Chromium engine instead of WebKitGTK.
+QT_BUILD = FROZEN and (RESOURCE_DIR / "engine-qt").is_file()
 
 
 def user_dir() -> Path:

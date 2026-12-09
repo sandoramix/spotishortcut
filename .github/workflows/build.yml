@@ -26,6 +26,10 @@ jobs:
             name: linux
             # pynput connects to an X display on import: give it a virtual one
             build: xvfb-run -a python3 run.py --build
+          # same, with its own Chromium engine (Qt) instead of the system's WebKitGTK
+          - os: ubuntu-24.04
+            name: linux-qt
+            build: xvfb-run -a python3 run.py --build --qt
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +55,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             python3-venv python3-dev python3-gi python3-gi-cairo \
             gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1 \
-            libxtst6 xvfb
+            libxtst6 xvfb \
+            libnss3 libasound2t64 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1
 
       # The app reads its version from app/version.py ("dev" in the repo):
       # releases get the tag, which also enables self-update.
@@ -79,19 +86,21 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      # SpotiShortcut.exe (Windows) and SpotiShortcut (Linux), plus the
+      # SpotiShortcut.exe (Windows), SpotiShortcut and SpotiShortcut-qt (Linux), plus the
       # checksums the in-app updater verifies downloads against.
       - name: Collect files and checksums
         run: |
           mv artifacts/SpotiShortcut-windows/SpotiShortcut.exe .
           mv artifacts/SpotiShortcut-linux/SpotiShortcut .
-          chmod +x SpotiShortcut
-          sha256sum SpotiShortcut.exe SpotiShortcut > SHA256SUMS.txt
+          mv artifacts/SpotiShortcut-linux-qt/SpotiShortcut-qt .
+          chmod +x SpotiShortcut SpotiShortcut-qt
+          sha256sum SpotiShortcut.exe SpotiShortcut SpotiShortcut-qt > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             SpotiShortcut.exe
             SpotiShortcut
+            SpotiShortcut-qt
             SHA256SUMS.txt
           generate_release_notes: true

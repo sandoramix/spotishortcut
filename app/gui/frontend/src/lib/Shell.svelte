@@ -4,6 +4,7 @@
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
   import ActivityWatcher from "$lib/components/ActivityWatcher.svelte";
   import DesktopShortcutPrompt from "$lib/components/DesktopShortcutPrompt.svelte";
+  import EnginePrompt from "$lib/components/EnginePrompt.svelte";
   import AppSidebar from "$lib/components/AppSidebar.svelte";
   import ShortcutEditor from "$lib/components/ShortcutEditor.svelte";
   import ResizeHandles from "$lib/components/ResizeHandles.svelte";
@@ -30,6 +31,7 @@
 
 <ActivityWatcher />
 <DesktopShortcutPrompt />
+<EnginePrompt />
 
 <div class="flex h-full flex-col">
 {#if state.data?.custom_titlebar}

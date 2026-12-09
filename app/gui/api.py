@@ -41,7 +41,7 @@ from app.gui.models import (AppState, LastShortcut, Device, Location, ResizeEdge
                             PlaylistSummary, SaveShortcutsResult, SetupLocation, SetupOptions, Settings,
                             ShortcutsData, UpdateCheck, LikedOptions, LikedPreview, LikedGroupPreview, LikedResult,
                             HistoryImport, HistoryInfo, ImportKind, LibraryInfo, LibraryTrack, TracksAdded,
-                            PlaylistDetails, NotificationLevel, SortCriterion, SortProgress, SortResult)
+                            PlaylistDetails, NotificationLevel, Engine, SortCriterion, SortProgress, SortResult)
 from app import history
 from app.messages import AppError, Code, Message, message
 from app.paths import APP_DIR, user_dir
@@ -137,6 +137,7 @@ class Api:
             notifications=app.notifications(),
             ask_desktop_shortcut=app.ask_desktop_shortcut() if app.db else False,
             update_ready=app.update_ready,
+            suggest_engine=app.suggest_engine() if app.db else False,
         )
 
     def setup_options(self) -> SetupOptions:
@@ -617,6 +618,7 @@ class Api:
             data_locations=[SetupLocation(id=loc, path=str(credentials.location_dir(loc))) for loc in app.data_locations()],
             can_uninstall=app.can_uninstall(),
             block_keys=app.block_keys() if HotkeyManager.can_block_keys() else None,
+            engine=app.engine(),
         )
 
     def set_block_keys(self, enabled: bool) -> None:
@@ -657,6 +659,16 @@ class Api:
             self._app.install_update()
         except OSError as e:
             raise AppError(Code.UPDATE_FAILED, error=str(e))
+
+    def switch_engine(self, engine: Engine) -> None:
+        """Linux: download the other build, replace this app with it and restart."""
+        try:
+            self._app.switch_engine(engine)
+        except (OSError, ValueError) as e:
+            raise AppError(Code.UPDATE_FAILED, error=str(e))
+
+    def dismiss_engine_suggestion(self) -> None:
+        self._app.dismiss_engine_suggestion()
 
     def open_releases(self) -> None:
         webbrowser.open(updater.RELEASES_PAGE)

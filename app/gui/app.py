@@ -21,7 +21,7 @@ from app.gui.models import Status, ViewMode
 from app.gui.tray import notify, start_tray, stop_tray
 from app.hotkeys import HotkeyManager, spotify_handlers
 from app.messages import AppError, Code, message
-from app.paths import APP_NAME, ASSETS_DIR, CONFIG_NAME, DB_NAME, WEB_DIR, config_file, db_file
+from app.paths import APP_NAME, ASSETS_DIR, CONFIG_NAME, DB_NAME, QT_BUILD, WEB_DIR, config_file, db_file
 from app.utils import CLOSE, SHOW_WINDOW
 
 # `python run.py --dev` points the window at the Vite dev server instead of the built UI.
@@ -43,6 +43,7 @@ DESKTOP_ASKED = "desktop_shortcut_asked"
 NOTIFICATION_LEVELS = ("all", "problems", "off")
 CLOSE_HINT_SHOWN = "close_hint_shown"
 AUTO_UPDATE = "auto_update"
+ENGINE_ASKED = "engine_asked"
 UPDATE_INTERVAL = 6 * 3600  # seconds between background update checks
 OPACITY = "mini_opacity"
 
@@ -112,6 +113,7 @@ class GuiApp:
         # GTK can't read an .ico with PNG-compressed sizes, so Linux gets the PNG.
         icon = ASSETS_DIR / ("icon.ico" if sys.platform == "win32" else "icon.png")
         webview.start(self._on_started, http_server=not DEV_URL, icon=str(icon),
+                      gui="qt" if QT_BUILD else None,
                       debug=bool(DEV_URL or os.environ.get("SPOTISHORTCUT_DEBUG")))
 
     def _on_started(self) -> None:
@@ -272,6 +274,35 @@ class GuiApp:
             log(Code.UPDATE_FAILED, "error", error=str(e))
             raise
         self.quit()
+
+    # ── Linux window engine ─────────────────────────────────────────────────
+
+    def engine(self) -> Optional[str]:
+        """"webkit" or "chromium"; None where there is no choice."""
+        return updater.ENGINE if updater.can_switch_engine() else None
+
+    def suggest_engine(self) -> bool:
+        """WebKitGTK often fails with NVIDIA's driver: offer the other build, once."""
+        return (self.engine() == "webkit" and self._setting(ENGINE_ASKED) is None
+                and Path("/proc/driver/nvidia/version").exists())
+
+    def dismiss_engine_suggestion(self) -> None:
+        self._set_setting(ENGINE_ASKED, "1")
+
+    def switch_engine(self, engine: str) -> None:
+        """Replace this app with the other Linux build and restart."""
+        if engine == self.engine() or not updater.can_switch_engine():
+            return
+        self.dismiss_engine_suggestion()
+        with self._update_lock:
+            self.update_ready = None  # the download takes the staged update's place
+            try:
+                version = updater.stage_engine(engine)
+            except (OSError, ValueError) as e:
+                log(Code.UPDATE_FAILED, "error", error=str(e))
+                raise
+            self.update_ready = version
+            self.install_update()
 
     def close_to_tray(self) -> bool:
         return self._setting(CLOSE_TO_TRAY) == "1"  # default: the X button quits

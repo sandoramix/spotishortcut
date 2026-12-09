@@ -1,0 +1,5 @@
+# Extra packages of the Linux "qt" build (Chromium engine): python run.py --build --qt
+-r requirements.txt
+QtPy==2.4.3
+PyQt6==6.9.1
+PyQt6-WebEngine==6.9.0

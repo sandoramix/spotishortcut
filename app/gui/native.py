@@ -9,6 +9,8 @@ from pathlib import Path
 
 import webview
 
+from app.paths import QT_BUILD
+
 
 def set_opacity(window: webview.Window, value: float) -> None:
     """Whole-window opacity, 0.2 (almost see-through) .. 1 (opaque).
@@ -22,6 +24,8 @@ def set_opacity(window: webview.Window, value: float) -> None:
                 native.Opacity = value
 
             _on_ui_thread(window, apply)
+        elif QT_BUILD:  # Qt window (needs a compositor)
+            _on_qt_thread(lambda: native.setWindowOpacity(value))
         else:  # GTK window (needs a compositor)
             from gi.repository import GLib  # type: ignore[import-not-found]
 
@@ -41,6 +45,29 @@ def _on_ui_thread(window: webview.Window, fn) -> None:
     from System import Action  # type: ignore[import-not-found]
 
     window.native.Invoke(Action(fn))
+
+
+_qt_invoker = None
+
+
+def _on_qt_thread(fn) -> None:
+    """Run fn on Qt's UI thread (required for any widget change)."""
+    global _qt_invoker
+    if _qt_invoker is None:
+        from qtpy.QtCore import QObject, Signal, Slot  # type: ignore[import-not-found]
+        from qtpy.QtWidgets import QApplication  # type: ignore[import-not-found]
+
+        class Invoker(QObject):
+            call = Signal(object)
+
+            @Slot(object)
+            def run(self, function) -> None:
+                function()
+
+        _qt_invoker = Invoker()
+        _qt_invoker.moveToThread(QApplication.instance().thread())
+        _qt_invoker.call.connect(_qt_invoker.run)  # queued: emitted from other threads
+    _qt_invoker.call.emit(fn)
 
 
 def supports_custom_titlebar() -> bool:

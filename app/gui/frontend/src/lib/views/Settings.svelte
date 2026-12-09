@@ -102,6 +102,7 @@
     onSuccess: () => client.invalidateQueries({ queryKey: keys.state }),
   }));
   const installUpdate = createMutation(() => ({ mutationFn: api.install_update }));
+  const switchEngine = createMutation(() => ({ mutationFn: api.switch_engine }));
 
   const autostart = createMutation(() => ({
     mutationFn: api.set_autostart,
@@ -296,6 +297,29 @@
       {/if}
     </Card.Footer>
   </Card.Root>
+
+  {#if settings.data?.engine}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>{t("engine_title")}</Card.Title>
+        <Card.Description>{t("engine_description")}</Card.Description>
+      </Card.Header>
+      <Card.Content class="space-y-2">
+        <div class="inline-flex flex-wrap rounded-lg border bg-muted/40 p-0.5">
+          {#each ["webkit", "chromium"] as const as engine (engine)}
+            <button type="button" disabled={switchEngine.isPending} onclick={() => switchEngine.mutate(engine)}
+              class={cn("rounded-md px-3 py-1 text-sm transition-colors",
+                settings.data.engine === engine ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+              {t(`engine_${engine}`)}
+            </button>
+          {/each}
+        </div>
+        {#if switchEngine.isPending}
+          <p class="flex items-center gap-2 text-xs text-muted-foreground"><LoaderIcon class="size-3.5 animate-spin" /> {t("engine_switching")}</p>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+  {/if}
 
   <Card.Root>
     <Card.Header>

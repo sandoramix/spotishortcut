@@ -5,6 +5,7 @@
     python run.py --dev       UI development: Vite dev server with hot reload (needs Node.js)
     python run.py --codegen   regenerate the frontend's TypeScript from the Python types
     python run.py --build     single-file executable in build/dist (PyInstaller; rebuilds the UI if npm is present)
+                              add --qt (Linux) for the Chromium variant, SpotiShortcut-qt
 
 The first run creates .venv and installs requirements.txt into it. Later runs
 start right away, reinstalling only when requirements.txt changed.
@@ -82,10 +83,13 @@ def _windows_version_file(out: Path) -> Path:
     return path
 
 
-def build() -> int:
+def build(qt: bool = False) -> int:
     """One executable with everything inside (UI, icons, example config):
     data files (config.yaml, database) are created next to it or in the
-    user folder at first run."""
+    user folder at first run. `qt` (Linux): SpotiShortcut-qt, which brings
+    its own Chromium engine instead of using the system's WebKitGTK."""
+    if qt and not sys.platform.startswith("linux"):
+        sys.exit("--qt builds are for Linux only.")
     npm = shutil.which("npm")
     if npm:
         if not (FRONTEND / "node_modules").exists():
@@ -102,6 +106,8 @@ def build() -> int:
         platform = ["webview.platforms.winforms", "webview.platforms.edgechromium"]
     elif mac:
         platform = ["webview.platforms.cocoa"]
+    elif qt:
+        platform = ["webview.platforms.qt"]
     else:
         platform = ["webview.platforms.gtk"]
     # macOS: a SpotiShortcut.app bundle (a one-file .app is deprecated), its
@@ -122,7 +128,19 @@ def build() -> int:
         "--collect-submodules", "pystray", "--collect-submodules", "pynput",
         *[arg for module in platform for arg in ("--hidden-import", module)],
     ]
+    if qt:
+        subprocess.check_call([str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check", "-q",
+                               "-r", str(ROOT / "requirements-qt.txt")])
+        marker = out / "engine-qt"  # tells the app which build it is (app/paths.py)
+        out.mkdir(parents=True, exist_ok=True)
+        marker.write_text("qt\n")
+        cmd += ["--add-data", f"{marker}:."]
+    elif sys.platform.startswith("linux"):
+        # keep Qt out, also when an earlier --qt build left it in the venv
+        cmd += ["--exclude-module", "PyQt6", "--exclude-module", "qtpy"]
     code = subprocess.call(cmd, cwd=ROOT)
+    if code == 0 and qt:
+        os.replace(out / "dist" / "SpotiShortcut", out / "dist" / "SpotiShortcut-qt")
     if code == 0 and mac:
         # The release file: the bundle zipped with ditto (keeps its links and
         # signature); the loose onedir folder next to it is not needed.
@@ -157,7 +175,7 @@ def main() -> int:
     if "--codegen" in args:
         return codegen()
     if "--build" in args:
-        return build()
+        return build(qt="--qt" in args)
     if "--dev" in args:
         return dev([a for a in args if a != "--dev"])
     return wait_for([str(venv_python()), str(ROOT / "main.py"), *args])

@@ -111,7 +111,7 @@
   // thousands costs as much as a short one. Spacers stand in for the others.
   const SONG_HEIGHT = 49; // px, set on the rows below
   const GROUP_HEIGHT = 33;
-  const MARGIN = 600; // px drawn beyond each edge
+  const MARGIN = 2000; // px drawn beyond each edge, so fast scrolling doesn't outrun it
   const rows = $derived(groups.flatMap((group) => [
     ...(groupBy === "none" ? [] : [{ key: `group:${group.key}`, group, entry: null }]),
     ...group.entries.map((entry) => ({ key: entry.track.id, group, entry })),

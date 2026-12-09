@@ -22,6 +22,7 @@ PlaybackCommand = Literal["play_pause", "next", "previous", "shuffle", "repeat"]
 Location = Literal["user", "app"]
 ViewMode = Literal["full", "compact"]
 NotificationLevel = Literal["all", "problems", "off"]
+Engine = Literal["webkit", "chromium"]
 ResizeEdge = Literal["left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right"]
 
 
@@ -42,6 +43,7 @@ class AppState(BaseModel):
     backdrop: bool  # the window is see-through: opacity fades only the UI background
     notifications: NotificationLevel  # which activity entries pop up as toasts
     ask_desktop_shortcut: bool  # first start: offer a Desktop icon
+    suggest_engine: bool  # Linux with NVIDIA: offer the Chromium build
 
 
 class SetupLocation(BaseModel):
@@ -136,6 +138,7 @@ class Settings(BaseModel):
     data_locations: list[SetupLocation]  # the standard folders, for "move to"
     can_uninstall: bool  # an installed release build
     block_keys: Optional[bool]  # hotkey keys kept from the app in front; None: not supported here
+    engine: Optional[Engine]  # Linux release: which build runs; None: no choice here
 
 
 # ── Liked Songs -> playlists by date ────────────────────────────────────────

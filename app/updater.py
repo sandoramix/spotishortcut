@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from app.paths import BUNDLE, FROZEN, MACOS
+from app.paths import BUNDLE, FROZEN, MACOS, QT_BUILD
 from app.version import __version__
 
 REPO = "sandoramix/spotishortcut"
@@ -35,6 +35,10 @@ LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
 SUMS_NAME = "SHA256SUMS.txt"
 _HEADERS = {"User-Agent": "SpotiShortcut-updater", "Accept": "application/vnd.github+json"}
+# Linux releases come in two builds: "webkit" (the system's WebKitGTK, small)
+# and "chromium" (brings its own engine through Qt, big).
+ENGINE = "chromium" if QT_BUILD else "webkit"
+ENGINE_CHECK_ARG = "--engine-check"
 
 
 @dataclass
@@ -58,10 +62,13 @@ def is_newer(candidate: str, current: Optional[str] = None) -> bool:
     return new is not None and old is not None and new > old
 
 
-def asset_name() -> str:
+def asset_name(engine: Optional[str] = None) -> str:
+    """This platform's release file; Linux: of `engine` (default: our own)."""
     if sys.platform == "win32":
         return "SpotiShortcut.exe"
-    return "SpotiShortcut.app.zip" if MACOS else "SpotiShortcut"
+    if MACOS:
+        return "SpotiShortcut.app.zip"
+    return "SpotiShortcut-qt" if (engine or ENGINE) == "chromium" else "SpotiShortcut"
 
 
 def executable() -> Path:
@@ -109,16 +116,18 @@ def _get(url: str, timeout: float = 15) -> bytes:
         return response.read()
 
 
+def latest(engine: Optional[str] = None) -> Release:
+    """The latest release, newer or not (network errors raise OSError)."""
+    data = json.loads(_get(LATEST_URL))
+    assets = {a.get("name"): a.get("browser_download_url") for a in data.get("assets") or []}
+    return Release(version=str(data.get("tag_name", "")).lstrip("vV"), page_url=data.get("html_url") or RELEASES_PAGE,
+                   asset_url=assets.get(asset_name(engine)), sums_url=assets.get(SUMS_NAME))
+
+
 def check() -> Optional[Release]:
     """The latest release if it is newer than this version (network errors raise OSError)."""
-    data = json.loads(_get(LATEST_URL))
-    version = str(data.get("tag_name", "")).lstrip("vV")
-    if not is_newer(version):
-        return None
-    assets = {a.get("name"): a.get("browser_download_url") for a in data.get("assets") or []}
-    return Release(version=version, page_url=data.get("html_url") or RELEASES_PAGE,
-                   asset_url=assets.get(asset_name()), sums_url=assets.get(SUMS_NAME))
-
+    release = latest()
+    return release if is_newer(release.version) else None
 
 def expected_hash(sums: str, name: str) -> Optional[str]:
     """The sha256 for `name` in a `sha256sum` style listing."""
@@ -145,12 +154,12 @@ def _unpack_bundle(archive: Path, staged: Path) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def download(release: Release) -> Path:
+def download(release: Release, engine: Optional[str] = None) -> Path:
     """Fetch and verify the new version; returns what was staged.
     Raises OSError / ValueError on any failure (nothing is staged then)."""
     if not (release.asset_url and release.sums_url):
         raise ValueError("release has no file for this platform")
-    expected = expected_hash(_get(release.sums_url).decode(), asset_name())
+    expected = expected_hash(_get(release.sums_url).decode(), asset_name(engine))
     if not expected:
         raise ValueError("no checksum for this platform's file")
     part = _sibling(".part")
@@ -173,6 +182,31 @@ def download(release: Release) -> Path:
     finally:
         part.unlink(missing_ok=True)
     return _staged()
+
+
+def can_switch_engine() -> bool:
+    return sys.platform.startswith("linux") and can_install()
+
+
+def stage_engine(engine: str) -> str:
+    """Download the latest release's other build and make sure it starts here;
+    install() then swaps it in. Returns its version. Raises OSError / ValueError."""
+    release = latest(engine)
+    if not release.asset_url:
+        raise ValueError("the latest release doesn't have that build")
+    if is_newer(__version__, release.version):
+        raise ValueError("the latest release is older than this version")
+    new = download(release, engine)
+    try:
+        # A build missing a system library must not replace a working one.
+        subprocess.run([str(new), ENGINE_CHECK_ARG], check=True, capture_output=True, timeout=120,
+                       env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+    except subprocess.SubprocessError as e:
+        _remove(new)
+        _staged_version_file().unlink(missing_ok=True)
+        lines = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip().splitlines()
+        raise ValueError(f"that build doesn't start on this system: {lines[-1] if lines else e}") from e
+    return release.version
 
 
 def staged() -> bool:
