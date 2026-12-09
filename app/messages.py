@@ -64,6 +64,7 @@ class Code(str, Enum):
     # setup / settings
     INVALID_CLIENT_ID = "invalid_client_id"
     CLIENT_ID_CHANGED = "client_id_changed"
+    LOGGED_OUT = "logged_out"
     SETUP_REQUIRED = "setup_required"
     DATA_FOLDER = "data_folder"
     DATA_MOVED = "data_moved"
@@ -153,6 +154,7 @@ ENGLISH: dict[Code, str] = {
     Code.CONFIG_ENTRY_INVALID: "config.yaml: shortcut #{number} needs an action and a hotkey",
     Code.INVALID_CLIENT_ID: "A Client ID is 32 characters: digits 0-9 and letters a-f",
     Code.CLIENT_ID_CHANGED: "Client ID changed: restart SpotiShortcut to log in again",
+    Code.LOGGED_OUT: "Logged out of Spotify",
     Code.SETUP_REQUIRED: "Finish setup first",
     Code.DATA_FOLDER: "Data folder: {path}",
     Code.DATA_MOVED: "Data moved to {path}",

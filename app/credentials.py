@@ -23,6 +23,7 @@ CLIENT_ID = "client_id"
 REDIRECT_URL = "redirect_url"
 LANGUAGE = "language"
 SPOTIFY_TOKEN = "spotify_token"
+LOGGED_OUT = "logged_out"  # "1": the user logged out, don't open the login page by itself
 
 _CLIENT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 

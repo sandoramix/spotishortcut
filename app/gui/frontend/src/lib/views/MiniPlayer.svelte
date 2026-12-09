@@ -99,20 +99,21 @@
           class={cn("text-muted-foreground", d.liked && "text-primary")} disabled={np.likePending} onclick={() => np.setLiked(!d.liked)}>
           <HeartIcon class={cn("size-4.5", d.liked && "fill-current")} />
         </Button>
+        <!-- no title bar of our own (Linux): the menu sits here, the toolbar below is full -->
+        {#if !info.custom_titlebar}<div class="-ml-2 shrink-0"><CompactMenu small /></div>{/if}
       </div>
 
       <SeekBar elapsed={np.elapsed} total={track.duration_ms ?? 0} onSeek={np.seek} class="mt-2 text-[10px]" />
 
-      <div class="mt-1.5 flex items-center justify-between">
+      <div class="mt-1.5 flex flex-wrap items-center justify-between">
         <PlaybackControls data={d} onCommand={np.command} compact />
-        <div class="flex items-center">
+        <div class="ml-auto flex items-center">
           {@render tool(t("volume_label"), () => (showVolume = !showVolume), Volume2Icon, showVolume)}
           {@render tool(t("mini_opacity"), () => (showOpacity = !showOpacity), BlendIcon, showOpacity)}
           {@render tool(t("mini_playlists"), () => api.grow_window(playlistsShown ? -PLAYLISTS_HEIGHT : PLAYLISTS_HEIGHT),
             ListMusicIcon, playlistsShown)}
           {@render tool(info.on_top ? t("mini_unpin") : t("mini_pin"), () => pin.mutate(!info.on_top), PinIcon, info.on_top)}
           {@render tool(t("mini_expand"), () => expand.mutate(), MaximizeIcon)}
-          {#if !info.custom_titlebar}<CompactMenu small />{/if}
         </div>
       </div>
 

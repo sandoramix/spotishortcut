@@ -7,7 +7,7 @@ export type Level = "info" | "success" | "warning" | "error";
 export type Location = "user" | "app";
 export type PlaybackCommand = "play_pause" | "next" | "previous" | "shuffle" | "repeat";
 export type RepeatState = "off" | "context" | "track";
-export type Status = "setup" | "connecting" | "ready" | "error";
+export type Status = "setup" | "connecting" | "ready" | "error" | "logged_out";
 export type ViewMode = "full" | "compact";
 export type ResizeEdge = "left" | "right" | "top" | "bottom" | "top_left" | "top_right" | "bottom_left" | "bottom_right";
 export type LikedPeriod = "week" | "month" | "season" | "quarter" | "half" | "year" | "decade";
@@ -99,6 +99,7 @@ export type Code =
   | "config_entry_invalid"
   | "invalid_client_id"
   | "client_id_changed"
+  | "logged_out"
   | "setup_required"
   | "data_folder"
   | "data_moved"
@@ -357,7 +358,10 @@ export const api = {
   state: () => call<AppState>("state", []),
   setup_options: () => call<SetupOptions>("setup_options", []),
   complete_setup: (location: Location, client_id: string) => call<void>("complete_setup", [location, client_id]),
+  /** Connect again after an error, or log in after a logout. */
   retry_connect: () => call<void>("retry_connect", []),
+  /** Forget the Spotify login (and the listening history, if asked). */
+  logout: (delete_history: boolean) => call<void>("logout", [delete_history]),
   open_dashboard: () => call<void>("open_dashboard", []),
   events: (since: number) => call<ActivityEvent[]>("events", [since]),
   /** None follows the system language. */

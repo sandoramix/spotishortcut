@@ -18,7 +18,7 @@
   import { cn } from "$lib/utils";
   import { placeNear, portal } from "$lib/floating";
 
-  /** small: inside the mini player toolbar (no custom title bar). */
+  /** small: inside the mini player itself (no custom title bar). */
   let { small = false }: { small?: boolean } = $props();
 
   const client = useQueryClient();
@@ -75,7 +75,7 @@
     <MenuIcon class="size-3.5" />
   </button>
   {#if open}
-    <div role="menu" use:portal bind:this={menu} style={placeNear(root, 192, small)}
+    <div role="menu" use:portal bind:this={menu} style={placeNear(root, 192)}
       class="fixed z-50 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl">
       {#each SECTIONS as s (s.tab)}{@render item(t(s.label), s.icon, () => openTab(s.tab))}{/each}
       <div class="my-1 border-t"></div>

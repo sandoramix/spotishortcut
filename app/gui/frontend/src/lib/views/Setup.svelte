@@ -7,7 +7,6 @@
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
   import { Input } from "$lib/components/ui/input";
-  import { Kbd } from "$lib/components/ui/kbd";
   import { Label } from "$lib/components/ui/label";
   import * as RadioGroup from "$lib/components/ui/radio-group";
   import { api, type Location } from "$lib/api.gen";
@@ -82,7 +81,7 @@
         </Card.Content>
       </Card.Root>
 
-      <Card.Root>
+      <Card.Root class="selectable">
         <Card.Header>
           <Card.Title class="flex items-center gap-2"><Badge>2</Badge> {t("setup_spotify_title")}</Card.Title>
           <Card.Description>{t("setup_spotify_description")}</Card.Description>
@@ -100,7 +99,7 @@
               <ExternalLinkIcon /> {t("setup_open_dashboard")}
             </Button>
             <span class="text-sm text-muted-foreground">{t("setup_redirect_label")}</span>
-            <Kbd class="selectable">{opts.redirect_url}</Kbd>
+            <code class="rounded-sm bg-muted px-1.5 py-0.5 text-xs select-all">{opts.redirect_url}</code>
           </div>
           <div class="space-y-1.5">
             <Label for="client-id">{t("client_id_label")}</Label>

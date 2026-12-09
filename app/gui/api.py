@@ -152,7 +152,13 @@ class Api:
         self._app.complete_setup(credentials.location_dir(location), client_id)
 
     def retry_connect(self) -> None:
+        """Connect again after an error, or log in after a logout."""
         self._app.connect()
+
+    def logout(self, delete_history: bool) -> None:
+        """Forget the Spotify login (and the listening history, if asked)."""
+        self._app.logout(delete_history)
+        self._sort_undo.clear()
 
     def open_dashboard(self) -> None:
         webbrowser.open(credentials.DASHBOARD_URL)

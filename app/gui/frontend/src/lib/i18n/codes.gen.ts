@@ -43,6 +43,7 @@ export const codeMessages = {
   msg_config_entry_invalid: "config.yaml: shortcut #{number} needs an action and a hotkey",
   msg_invalid_client_id: "A Client ID is 32 characters: digits 0-9 and letters a-f",
   msg_client_id_changed: "Client ID changed: restart SpotiShortcut to log in again",
+  msg_logged_out: "Logged out of Spotify",
   msg_setup_required: "Finish setup first",
   msg_data_folder: "Data folder: {path}",
   msg_data_moved: "Data moved to {path}",

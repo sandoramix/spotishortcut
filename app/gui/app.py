@@ -53,6 +53,8 @@ class GuiApp:
         self.db: Optional[Database] = credentials.open_database(self.data_dir) if self.data_dir else None
         ready = self.db is not None and credentials.read_client_id(self.db) is not None
         self.status: Status = "connecting" if ready else "setup"
+        if ready and self.db.get_setting(credentials.LOGGED_OUT):
+            self.status = "logged_out"
         self.error: Optional[str] = None
         self.spotify: Optional[CustomSpotify] = None
         self.hotkeys: Optional[HotkeyManager] = None
@@ -63,8 +65,8 @@ class GuiApp:
         self._update_lock = threading.Lock()
         self.update_ready: Optional[str] = updater.staged_version() if updater.staged() else None
         self.latest_release: Optional[updater.Release] = None
-        # Started at login (--minimized): only the tray, unless setup is needed.
-        self._start_minimized = minimized and ready
+        # Started at login (--minimized): only the tray, unless setup or a login is needed.
+        self._start_minimized = minimized and self.status == "connecting"
         # See-through window (blurred backdrop) where supported. Not when
         # starting minimized: pywebview shows a transparent window as its page
         # loads, even one created hidden, which would flash at login. The mini
@@ -441,6 +443,7 @@ class GuiApp:
         if not self._connect_lock.acquire(blocking=False):
             return
         self.status, self.error = "connecting", None
+        self._set_setting(credentials.LOGGED_OUT, None)
 
         def worker() -> None:
             try:
@@ -454,6 +457,26 @@ class GuiApp:
                 self._connect_lock.release()
 
         threading.Thread(target=worker, name="spotify-connect", daemon=True).start()
+
+    def logout(self, delete_history: bool) -> None:
+        """Forget the Spotify login and stop everything that uses it. The
+        Client ID, settings and shortcuts stay."""
+        if self.db is None:
+            raise AppError(Code.SETUP_REQUIRED)
+        if self.spotify and self.spotify.syncing:
+            raise AppError(Code.DATA_MOVE_BUSY)  # it would still be writing this account's library
+        if self.hotkeys:
+            self.hotkeys.stop()
+            self.hotkeys = None
+        if self.spotify:
+            self.spotify.history.stop()
+            self.spotify = None
+        credentials.forget_login(self.db)
+        self.db.set_setting(credentials.LOGGED_OUT, "1")
+        if delete_history:
+            self.db.clear_history()
+        self.status, self.error = "logged_out", None
+        log(Code.LOGGED_OUT, "success")
 
     def _start_hotkeys(self) -> None:
         if self.hotkeys:

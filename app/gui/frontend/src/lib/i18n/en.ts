@@ -132,6 +132,14 @@ export const en = {
 
   connect_failed_title: "Could not connect to Spotify",
   connecting_title: "Connecting to Spotify…",
+  logged_out_title: "Logged out",
+  logged_out_hint: "Your browser opens to log in. To use another account, first log out on spotify.com.",
+  logged_out_login: "Log in with Spotify",
+  settings_logout: "Log out…",
+  settings_logout_confirm_title: "Log out of Spotify?",
+  settings_logout_confirm_description: "Hotkeys stop until you log in again. Your Client ID, settings and shortcuts are kept.",
+  settings_logout_delete_history: "Also delete the listening history (if you’re switching account)",
+  settings_logout_go: "Log out",
   connecting_hint: "First time? A browser tab opened: log in and press Agree, then come back here.",
 
   setup_title: "Welcome to SpotiShortcut",

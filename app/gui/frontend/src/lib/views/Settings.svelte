@@ -9,6 +9,7 @@
   import FileArchiveIcon from "@lucide/svelte/icons/file-archive";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
+  import LogOutIcon from "@lucide/svelte/icons/log-out";
   import { longDate } from "$lib/format";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
@@ -34,6 +35,17 @@
   let newClientId = $state("");
   let uninstallOpen = $state(false);
   let keepData = $state(true);
+  let logoutOpen = $state(false);
+  let deleteHistory = $state(false);
+
+  const logout = createMutation(() => ({
+    mutationFn: api.logout,
+    onSuccess: () => {
+      // Nothing of this account may show after the next login.
+      for (const queryKey of [keys.nowPlaying, keys.playlists, keys.shortcuts]) client.removeQueries({ queryKey });
+      client.invalidateQueries({ queryKey: keys.state });
+    },
+  }));
 
   const blockKeys = createMutation(() => ({
     mutationFn: api.set_block_keys,
@@ -164,6 +176,8 @@
       <Button variant="ghost" size="sm" onclick={() => api.open_dashboard()}>
         <ExternalLinkIcon /> {t("settings_dashboard")}
       </Button>
+      <Button variant="ghost" size="sm" class="ml-auto text-destructive hover:text-destructive" disabled={logout.isPending}
+        onclick={() => { deleteHistory = false; logoutOpen = true; }}><LogOutIcon /> {t("settings_logout")}</Button>
     </Card.Footer>
   </Card.Root>
 
@@ -363,6 +377,24 @@
     </Card.Root>
   {/if}
 </div>
+
+<AlertDialog.Root bind:open={logoutOpen}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>{t("settings_logout_confirm_title")}</AlertDialog.Title>
+      <AlertDialog.Description>{t("settings_logout_confirm_description")}</AlertDialog.Description>
+    </AlertDialog.Header>
+    <label class="flex cursor-pointer items-center justify-between gap-4 text-sm">
+      <span>{t("settings_logout_delete_history")}</span>
+      <Switch bind:checked={deleteHistory} />
+    </label>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>{t("common_cancel")}</AlertDialog.Cancel>
+      <AlertDialog.Action class={buttonVariants({ variant: "destructive" })}
+        onclick={() => { logoutOpen = false; logout.mutate(deleteHistory); }}>{t("settings_logout_go")}</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
 
 <AlertDialog.Root bind:open={uninstallOpen}>
   <AlertDialog.Content>

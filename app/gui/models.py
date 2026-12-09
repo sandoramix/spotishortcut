@@ -16,7 +16,7 @@ from app.liked_playlists import Hemisphere, Period as LikedPeriod, Split as Like
 from app.messages import Message
 from app.shortcuts import ActionInfo
 
-Status = Literal["setup", "connecting", "ready", "error"]
+Status = Literal["setup", "connecting", "ready", "error", "logged_out"]
 RepeatState = Literal["off", "context", "track"]
 PlaybackCommand = Literal["play_pause", "next", "previous", "shuffle", "repeat"]
 Location = Literal["user", "app"]
