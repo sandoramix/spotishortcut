@@ -163,7 +163,7 @@ ENGLISH: dict[Code, str] = {
     Code.BULK_ADDED: "Added {count} songs to {target}",
     Code.BULK_REMOVED: "Removed {count} songs from {target}",
     Code.HISTORY_IMPORTED: "Listening history: {added} new plays imported ({plays} found)",
-    Code.HISTORY_NOT_FOUND: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder.",
+    Code.HISTORY_NOT_FOUND: "No listening history found there. Pick the zip Spotify sent you, or its unpacked folder. Request \"Extended streaming history\" (or \"Account data\") on spotify.com/account/privacy: \"Technical log information\" has no plays.",
     Code.PLAYBACK_PAUSED: "Paused",
     Code.PLAYBACK_RESUMED: "Playing",
     Code.PLAYLIST_CREATED: "Playlist {playlist} created",

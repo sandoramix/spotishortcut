@@ -50,16 +50,23 @@ def _seconds(text: str) -> int:
     return int(moment.timestamp())
 
 
+def _is_history_name(name: str) -> bool:
+    """Streaming_History_Audio_*.json, StreamingHistory*.json, endsong_*.json: other
+    files of an export (e.g. the 1 GB technical logs) are never opened."""
+    name = name.lower()
+    return name.endswith(".json") and any(k in name for k in ("streaminghistory", "streaming_history", "endsong"))
+
+
 def _json_files(path: Path) -> Iterator[tuple[str, bytes]]:
-    """(name, content) of every .json in a zip, a folder (recursively) or a file."""
+    """(name, content) of every history .json in a zip, a folder (recursively) or a file."""
     if path.is_dir():
         for file in sorted(path.rglob("*.json")):
-            if file.stat().st_size <= MAX_FILE_BYTES:
+            if _is_history_name(file.name) and file.stat().st_size <= MAX_FILE_BYTES:
                 yield file.name, file.read_bytes()
     elif zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:  # read in memory, never extracted
             for info in archive.infolist():
-                if info.filename.lower().endswith(".json") and info.file_size <= MAX_FILE_BYTES:
+                if _is_history_name(Path(info.filename).name) and info.file_size <= MAX_FILE_BYTES:
                     yield Path(info.filename).name, archive.read(info)
     elif path.suffix.lower() == ".json":
         yield path.name, path.read_bytes()
