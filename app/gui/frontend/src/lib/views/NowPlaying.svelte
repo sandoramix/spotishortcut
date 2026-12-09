@@ -9,7 +9,7 @@
   import PlaylistToggles from "$lib/components/PlaylistToggles.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
-  import { joinArtists } from "$lib/format";
+  import { joinArtists, smallImage } from "$lib/format";
   import { t } from "$lib/i18n/index.svelte";
   import { useNowPlaying } from "$lib/nowPlaying.svelte";
   import { cn } from "$lib/utils";
@@ -30,14 +30,14 @@
     <!-- album art as an ambient glow behind the header -->
     {#if track.album?.image_url}
       <div class="pointer-events-none absolute inset-x-0 top-0 h-80 overflow-hidden">
-        <img src={track.album.image_url} alt="" class="size-full scale-125 object-cover opacity-30 blur-3xl" />
+        <img src={smallImage(track.album.image_url)} alt="" class="size-full scale-125 object-cover opacity-30 blur-3xl" />
         <div class="absolute inset-0 bg-gradient-to-b from-transparent to-background"></div>
       </div>
     {/if}
 
     <div class="relative space-y-8 p-8">
       <section class="flex items-end gap-6">
-        <Cover src={track.album?.image_url} class="size-44 rounded-2xl shadow-2xl shadow-black/50" />
+        <Cover src={track.album?.image_url} class="size-44 rounded-2xl shadow-2xl shadow-black/50" large />
         <div class="min-w-0 flex-1 space-y-2">
           <p class="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">
             {t("now_playing")} {#if d.device}<span class="tracking-normal normal-case">· {d.device}</span>{/if}

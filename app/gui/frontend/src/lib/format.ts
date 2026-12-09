@@ -72,3 +72,8 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 /** Full date for tooltips. */
 export const longDate = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString(i18n.locale, { year: "numeric", month: "long", day: "numeric" }) : "";
+
+/** The small version of a Spotify cover (album art or playlist mosaic): their
+ *  URLs name the size. Other images (a playlist's own cover) are left as they are. */
+export const smallImage = (url: string) =>
+  url.replace("/ab67616d0000b273", "/ab67616d00004851").replace("mosaic.scdn.co/640/", "mosaic.scdn.co/60/");

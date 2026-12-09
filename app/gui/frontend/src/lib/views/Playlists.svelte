@@ -298,7 +298,7 @@
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-6 pb-20">
         <div class="flex items-end gap-5">
           {#if isLiked}{@render likedCover("size-28 rounded-xl shadow-xl")}
-          {:else}<Cover src={selected?.image_url} class="size-28 rounded-xl shadow-xl" />{/if}
+          {:else}<Cover src={selected?.image_url} class="size-28 rounded-xl shadow-xl" large />{/if}
           <div class="min-w-0 flex-1">
             <h2 class="selectable truncate text-3xl font-semibold tracking-tight">{isLiked ? t("bulk_liked") : selected?.name}</h2>
             <p class="text-sm text-muted-foreground">

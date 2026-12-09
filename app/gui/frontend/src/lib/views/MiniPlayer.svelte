@@ -21,7 +21,7 @@
   import { Button } from "$lib/components/ui/button";
   import * as Tooltip from "$lib/components/ui/tooltip";
   import { api, type AppState } from "$lib/api.gen";
-  import { duration, joinArtists } from "$lib/format";
+  import { duration, joinArtists, smallImage } from "$lib/format";
   import { t } from "$lib/i18n/index.svelte";
   import { useNowPlaying } from "$lib/nowPlaying.svelte";
   import { keys } from "$lib/queries";
@@ -86,7 +86,7 @@
     <section class={cn("relative overflow-hidden px-3 pt-3 pb-2", playlistsShown ? "shrink-0" : "flex flex-1 flex-col justify-center")}>
       <!-- album art as a soft colored backdrop -->
       {#if track.album?.image_url}
-        <img src={track.album.image_url} alt="" class="pointer-events-none absolute inset-0 -z-10 size-full scale-150 object-cover blur-2xl"
+        <img src={smallImage(track.album.image_url)} alt="" class="pointer-events-none absolute inset-0 -z-10 size-full scale-150 object-cover blur-2xl"
           style:opacity={0.25 * (info.backdrop ? opacity : 1)} />
       {/if}
       <div class="flex items-center gap-3">
