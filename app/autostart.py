@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app.paths import APP_DIR, APP_NAME, FROZEN
+from app.paths import APP_DIR, APP_NAME, EXECUTABLE, FROZEN
 
 MINIMIZED_FLAG = "--minimized"
 MACOS = sys.platform == "darwin"
@@ -27,7 +27,7 @@ def command() -> list[str]:
     """How login should start this copy of the app (the binary, or main.py
     from source with the windowless pythonw on Windows)."""
     if FROZEN:
-        return [sys.executable, MINIMIZED_FLAG]
+        return [str(EXECUTABLE), MINIMIZED_FLAG]
     python = Path(sys.executable)
     if sys.platform == "win32" and (python.parent / "pythonw.exe").exists():
         python = python.parent / "pythonw.exe"  # no console window at login

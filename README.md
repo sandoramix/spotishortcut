@@ -30,12 +30,17 @@ Grab the single-file executable for Windows or Linux from the
 the app walks you through connecting your Spotify account (you create a free Spotify app and paste its
 Client ID; the steps are shown in the window).
 
-**Linux:** needs GTK/WebKit from your distro (e.g. `sudo apt install gir1.2-webkit2-4.1`) and, for the
-tray icon, a desktop with tray support (without it, closing the window quits).
+**Linux (Ubuntu):** download a `.tar.gz` and extract it (the file inside is already executable; a plain
+file downloaded by a browser is not, and needs `chmod +x`). There are three:
 
-There are two Linux files: `SpotiShortcut` (small, uses your system's WebKit) and `SpotiShortcut-qt`
-(about 250 MB, brings its own Chromium engine). Take the second if the window freezes or closes, as can
-happen with NVIDIA drivers. The app can switch between them itself (*Settings > Window engine*).
+- `SpotiShortcut-linux.tar.gz`: small, uses your system's WebKit. Ubuntu 22.04 or newer, needs
+  `sudo apt install gir1.2-webkit2-4.1`.
+- `SpotiShortcut-qt-linux.tar.gz`: bigger (about 250 MB), brings its own Chromium engine. Ubuntu 20.04 or
+  newer. Take it if the small one doesn't start, or if its window freezes or closes (can happen with NVIDIA
+  drivers). The app can switch between these two itself (*Settings > Window engine*).
+- `SpotiShortcut-AppImage-linux.tar.gz`: the Chromium build as an AppImage.
+
+The tray icon needs a desktop with tray support (without it, closing the window quits).
 
 **macOS** (Apple Silicon): no ready-made download for now; build it with `python run.py --build`
 (see below), which makes `build/dist/SpotiShortcut.app.zip`. The app is not signed by Apple, so the first

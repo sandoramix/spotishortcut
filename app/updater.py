@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from app.paths import BUNDLE, FROZEN, MACOS, QT_BUILD
+from app.paths import APPIMAGE, BUNDLE, EXECUTABLE, FROZEN, MACOS, QT_BUILD
 from app.version import __version__
 
 REPO = "sandoramix/spotishortcut"
@@ -68,11 +68,13 @@ def asset_name(engine: Optional[str] = None) -> str:
         return "SpotiShortcut.exe"
     if MACOS:
         return "SpotiShortcut.app.zip"
+    if APPIMAGE:
+        return "SpotiShortcut-x86_64.AppImage"
     return "SpotiShortcut-qt" if (engine or ENGINE) == "chromium" else "SpotiShortcut"
 
 
 def executable() -> Path:
-    return Path(sys.executable).resolve()
+    return EXECUTABLE
 
 
 def target() -> Path:
@@ -185,7 +187,7 @@ def download(release: Release, engine: Optional[str] = None) -> Path:
 
 
 def can_switch_engine() -> bool:
-    return sys.platform.startswith("linux") and can_install()
+    return sys.platform.startswith("linux") and not APPIMAGE and can_install()
 
 
 def stage_engine(engine: str) -> str:

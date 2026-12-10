@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from app.paths import APP_NAME, ASSETS_DIR, BUNDLE, CONFIG_NAME, DB_NAME, FROZEN, MACOS, user_dir
+from app.paths import APP_NAME, ASSETS_DIR, BUNDLE, CONFIG_NAME, DB_NAME, EXECUTABLE, FROZEN, MACOS, user_dir
 from app.version import __version__
 
 WINDOWS = sys.platform == "win32"
@@ -56,7 +56,7 @@ def installed_exe() -> Path:
 
 def current_exe() -> Path:
     """The running binary, or on macOS its .app bundle."""
-    return BUNDLE if (MACOS and BUNDLE is not None) else Path(sys.executable).resolve()
+    return BUNDLE if (MACOS and BUNDLE is not None) else EXECUTABLE
 
 
 def binary(app: Path) -> Path:

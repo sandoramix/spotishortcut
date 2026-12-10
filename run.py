@@ -5,7 +5,8 @@
     python run.py --dev       UI development: Vite dev server with hot reload (needs Node.js)
     python run.py --codegen   regenerate the frontend's TypeScript from the Python types
     python run.py --build     single-file executable in build/dist (PyInstaller; rebuilds the UI if npm is present)
-                              add --qt (Linux) for the Chromium variant, SpotiShortcut-qt
+                              add --qt (Linux) for the Chromium variant, SpotiShortcut-qt;
+                              add --onedir with it for a folder (packaging/linux)
 
 The first run creates .venv and installs requirements.txt into it. Later runs
 start right away, reinstalling only when requirements.txt changed.
@@ -83,11 +84,43 @@ def _windows_version_file(out: Path) -> Path:
     return path
 
 
-def build(qt: bool = False) -> int:
+# Linux libraries never to bundle: the system's graphics driver loads them too,
+# and a copy from an older build machine, loaded first, makes the driver fail
+# (e.g. "GLIBCXX_3.4.26 not found", then no window). Every desktop has them.
+HOST_LIBS = ("libstdc++.so", "libgcc_s.so", "libgbm.so", "libdrm", "libexpat.so", "libz.so",
+             "libX11.so", "libX11-xcb.so")
+
+
+def _pyinstaller_without_host_libs(args: list[str], out: Path) -> int:
+    """PyInstaller with HOST_LIBS left out. Only a spec file can drop single
+    libraries, so: write the spec, add the filter, build it."""
+    run_options = {"--noconfirm", "--clean"}
+    paths = {"--distpath", "--workpath"}
+    spec_args, build_args, rest = [], [], iter(args)
+    for arg in rest:
+        if arg in run_options:
+            build_args.append(arg)
+        elif arg in paths:
+            build_args += [arg, next(rest)]
+        else:
+            spec_args.append(arg)
+    subprocess.check_call([str(venv_python()), "-m", "PyInstaller.utils.cliutils.makespec", *spec_args], cwd=ROOT)
+    spec = out / "SpotiShortcut.spec"
+    text = spec.read_text()
+    marker = "pyz = PYZ("
+    if marker not in text:
+        sys.exit("Unexpected PyInstaller spec: cannot leave out the system libraries.")
+    keep = f"a.binaries = [b for b in a.binaries if not b[0].rsplit('/', 1)[-1].startswith({HOST_LIBS!r})]\n"
+    spec.write_text(text.replace(marker, keep + marker, 1))
+    return subprocess.call([str(venv_python()), "-m", "PyInstaller", str(spec), *build_args], cwd=ROOT)
+
+
+def build(qt: bool = False, onedir: bool = False) -> int:
     """One executable with everything inside (UI, icons, example config):
     data files (config.yaml, database) are created next to it or in the
     user folder at first run. `qt` (Linux): SpotiShortcut-qt, which brings
-    its own Chromium engine instead of using the system's WebKitGTK."""
+    its own Chromium engine instead of using the system's WebKitGTK.
+    `onedir` (with `qt`): a folder instead of one file, for the AppImage."""
     if qt and not sys.platform.startswith("linux"):
         sys.exit("--qt builds are for Linux only.")
     npm = shutil.which("npm")
@@ -113,7 +146,7 @@ def build(qt: bool = False) -> int:
     # macOS: a SpotiShortcut.app bundle (a one-file .app is deprecated), its
     # icon converted from the PNG (needs Pillow, already a dependency).
     packaging = ["--onedir", "--osx-bundle-identifier", "io.github.sandoramix.spotishortcut",
-                 "--icon", str(assets / "icon.png")] if mac else ["--onefile", "--icon", str(assets / "icon.ico")]
+                 "--icon", str(assets / "icon.png")] if mac else ["--onedir" if onedir else "--onefile", "--icon", str(assets / "icon.ico")]
     if os.name == "nt":
         packaging += ["--version-file", str(_windows_version_file(out))]
     cmd = [
@@ -125,7 +158,7 @@ def build(qt: bool = False) -> int:
         "--add-data", f"{ROOT / 'app' / 'gui' / 'assets'}:app/gui/assets",
         "--add-data", f"{ROOT / 'config.example.yaml'}:.",
         # backends chosen at runtime, invisible to PyInstaller's import scan
-        "--collect-submodules", "pystray", "--collect-submodules", "pynput",
+        *([] if qt else ["--collect-submodules", "pystray"]), "--collect-submodules", "pynput",
         *[arg for module in platform for arg in ("--hidden-import", module)],
     ]
     if qt:
@@ -135,11 +168,19 @@ def build(qt: bool = False) -> int:
         out.mkdir(parents=True, exist_ok=True)
         marker.write_text("qt\n")
         cmd += ["--add-data", f"{marker}:."]
+        # the Qt build has its own tray: nothing may come from the system's GTK
+        cmd += ["--exclude-module", "pystray", "--exclude-module", "gi", "--exclude-module", "PyQt5"]
     elif sys.platform.startswith("linux"):
         # keep Qt out, also when an earlier --qt build left it in the venv
-        cmd += ["--exclude-module", "PyQt6", "--exclude-module", "qtpy"]
-    code = subprocess.call(cmd, cwd=ROOT)
-    if code == 0 and qt:
+        cmd += ["--exclude-module", "PyQt6", "--exclude-module", "PyQt5", "--exclude-module", "qtpy"]
+    if sys.platform.startswith("linux"):
+        # unused, but the venv sees system packages, where these may be broken
+        cmd += ["--exclude-module", "matplotlib", "--exclude-module", "numpy"]
+    if sys.platform.startswith("linux"):
+        code = _pyinstaller_without_host_libs(cmd[3:], out)  # cmd[:3]: python -m PyInstaller
+    else:
+        code = subprocess.call(cmd, cwd=ROOT)
+    if code == 0 and qt and not onedir:
         os.replace(out / "dist" / "SpotiShortcut", out / "dist" / "SpotiShortcut-qt")
     if code == 0 and mac:
         # The release file: the bundle zipped with ditto (keeps its links and
@@ -175,7 +216,7 @@ def main() -> int:
     if "--codegen" in args:
         return codegen()
     if "--build" in args:
-        return build(qt="--qt" in args)
+        return build(qt="--qt" in args, onedir="--onedir" in args)
     if "--dev" in args:
         return dev([a for a in args if a != "--dev"])
     return wait_for([str(venv_python()), str(ROOT / "main.py"), *args])

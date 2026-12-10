@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SpotiShortcut
+Comment=Global hotkeys for Spotify
+Exec=SpotiShortcut
+Icon=spotishortcut
+Terminal=false
+Categories=AudioVideo;Audio;Utility;

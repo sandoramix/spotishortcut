@@ -22,14 +22,10 @@ jobs:
           - os: windows-latest
             name: windows
             build: python run.py --build
-          - os: ubuntu-24.04
+          - os: ubuntu-22.04
             name: linux
             # pynput connects to an X display on import: give it a virtual one
             build: xvfb-run -a python3 run.py --build
-          # same, with its own Chromium engine (Qt) instead of the system's WebKitGTK
-          - os: ubuntu-24.04
-            name: linux-qt
-            build: xvfb-run -a python3 run.py --build --qt
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +42,7 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Linux builds on the oldest distro we support: the binary needs its glibc (2.35) or newer.
       # Linux uses the system Python: pywebview's GTK backend needs the distro's
       # GObject bindings (python3-gi), which the run.py venv sees.
       - name: System packages (Linux)
@@ -56,7 +53,7 @@ jobs:
             python3-venv python3-dev python3-gi python3-gi-cairo \
             gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1 \
             libxtst6 xvfb \
-            libnss3 libasound2t64 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon-x11-0 \
+            libnss3 libasound2 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon-x11-0 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
             libxcb-xinerama0 libxcb-xkb1
 
@@ -76,9 +73,32 @@ jobs:
           path: build/dist/*
           if-no-files-found: error
 
+  # Linux with its own Chromium engine (Qt): one file and an AppImage, built in
+  # a glibc 2.28 container so they also run on older Ubuntu (20.04).
+  build-portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stamp the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "__version__ = \"${GITHUB_REF_NAME#v}\"" > app/version.py
+
+      - name: Build
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" \
+            quay.io/pypa/manylinux_2_28_x86_64 bash /src/packaging/linux/build-portable.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpotiShortcut-linux-portable
+          path: out/*
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-portable]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -86,15 +106,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      # SpotiShortcut.exe (Windows), SpotiShortcut and SpotiShortcut-qt (Linux), plus the
-      # checksums the in-app updater verifies downloads against.
+      # SpotiShortcut.exe (Windows) and the Linux files, plus the checksums the in-app
+      # updater verifies downloads against. A browser download loses the executable
+      # bit, so people get the .tar.gz files (which keep it); the plain files are
+      # what the updater fetches.
       - name: Collect files and checksums
         run: |
           mv artifacts/SpotiShortcut-windows/SpotiShortcut.exe .
           mv artifacts/SpotiShortcut-linux/SpotiShortcut .
-          mv artifacts/SpotiShortcut-linux-qt/SpotiShortcut-qt .
-          chmod +x SpotiShortcut SpotiShortcut-qt
-          sha256sum SpotiShortcut.exe SpotiShortcut SpotiShortcut-qt > SHA256SUMS.txt
+          mv artifacts/SpotiShortcut-linux-portable/* .
+          chmod +x SpotiShortcut SpotiShortcut-qt SpotiShortcut-x86_64.AppImage
+          tar -czf SpotiShortcut-linux.tar.gz SpotiShortcut
+          tar -czf SpotiShortcut-qt-linux.tar.gz SpotiShortcut-qt
+          tar -czf SpotiShortcut-AppImage-linux.tar.gz SpotiShortcut-x86_64.AppImage
+          sha256sum SpotiShortcut.exe SpotiShortcut SpotiShortcut-qt SpotiShortcut-x86_64.AppImage *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
@@ -102,5 +127,9 @@ jobs:
             SpotiShortcut.exe
             SpotiShortcut
             SpotiShortcut-qt
+            SpotiShortcut-x86_64.AppImage
+            SpotiShortcut-linux.tar.gz
+            SpotiShortcut-qt-linux.tar.gz
+            SpotiShortcut-AppImage-linux.tar.gz
             SHA256SUMS.txt
           generate_release_notes: true

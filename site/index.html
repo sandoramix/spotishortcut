@@ -102,7 +102,7 @@
       <div class="downloads" id="downloads">
         <a class="btn primary" data-os="windows" data-asset="SpotiShortcut.exe" href="https://github.com/sandoramix/spotishortcut/releases/latest">
           Download for Windows <small>.exe</small></a>
-        <a class="btn" data-os="linux" data-asset="SpotiShortcut" href="https://github.com/sandoramix/spotishortcut/releases/latest">
+        <a class="btn" data-os="linux" data-asset="SpotiShortcut-linux.tar.gz" data-fallback="SpotiShortcut" href="https://github.com/sandoramix/spotishortcut/releases/latest">
           Linux <small>binary</small></a>
       </div>
       <p class="meta" id="release-meta">Free and open source · <a href="https://github.com/sandoramix/spotishortcut/releases">all releases</a></p>
@@ -245,7 +245,7 @@
         const release = await res.json();
         const files = new Map((release.assets || []).map((a) => [a.name, a.browser_download_url]));
         box.querySelectorAll("[data-asset]").forEach((b) => {
-          const url = files.get(b.dataset.asset);
+          const url = files.get(b.dataset.asset) || files.get(b.dataset.fallback);
           if (url) b.href = url;
           else { b.setAttribute("aria-disabled", "true"); b.title = "Not in the latest release yet"; }
         });
